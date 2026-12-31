@@ -97,7 +97,8 @@ class _Analyzer:
                 continue
             if ANY not in deny_to and ANY not in to_zones and to_zones and not deny_to & to_zones:
                 continue
-            unknown = any(side.unresolved for side in (deny.source, deny.destination, source, destination))
+            sides = (deny.source, deny.destination, source, destination)
+            unknown = any(leaf.unresolved or leaf.external for side in sides for leaf in side.leaves)
             if not unknown and not (
                 deny.source.addresses.overlaps(admitted) and deny.destination.addresses.overlaps(destination.addresses)
             ):

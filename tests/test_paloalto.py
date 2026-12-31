@@ -289,3 +289,23 @@ def test_api_source_verifies_tls_and_keeps_key_out_of_url(env, monkeypatch):
     assert categories(read(e)) == {"r": "exposed"}
     assert calls["verify"] is True and calls["headers"] == {"X-PAN-KEY": "secret-key"}
     assert "secret-key" not in calls["url"] + str(calls["params"])
+
+
+@pytest.mark.parametrize("members", ["203.0.113.0/24", "10.0.0.0/8", "8.8.8.8", ""])
+@pytest.mark.parametrize("name", ["Offices", "US"])
+def test_any_region_counts_as_an_untrusted_source(env, name, members):
+    """Even one defined in Panorama that lists only trusted or private addresses."""
+    listed = f"<member>{members}</member>" if members else ""
+    shared = f"<region><entry name='{name}'><address>{listed}</address></entry></region>"
+    for source in (name, [name, "203.0.113.0/24"]):
+        data = collect(env, panorama(group_xml("DG", rule("r", source)), shared))
+        assert categories(data) == {"r": "exposed"}
+
+
+@pytest.mark.parametrize("region", ["Offices", "US"])
+def test_deny_rule_is_not_assumed_to_cover_a_whole_region(env, region):
+    shared = "<region><entry name='Offices'><address><member>8.8.8.8</member></address></entry></region>"
+    rules = rule("deny", "8.8.8.8", "any", to_zone="any", action="deny") + rule("r", region)
+    data = collect(env, panorama(group_xml("DG", rules), shared))
+    (found,) = data.rules
+    assert not found.fully_blocked and found.earlier_denies[0]["coverage"] == "possible"

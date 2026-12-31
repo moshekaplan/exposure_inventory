@@ -126,7 +126,7 @@ A hostname that Akamai restricts is still `exposed_direct` if its origin can be 
 
 ### Which rules match
 
-Enabled allow rules from an external or partner zone (or `any`) match if **any part** of the source is outside RFC1918, `trusted_public_ranges` and `owned_public_ranges`. Here and in the report, "the trusted range" means both settings together. Address groups, tag-based groups, ranges, regions and FQDNs are expanded. Rules limited to the trusted range are never an issue, whatever their destination: known systems they lead to are `restricted`, and destinations that do not resolve or are otherwise unknown are ignored.
+Enabled allow rules from an external or partner zone (or `any`) match if **any part** of the source is outside RFC1918, `trusted_public_ranges` and `owned_public_ranges`. Here and in the report, "the trusted range" means both settings together. Address groups, tag-based groups, ranges, regions and FQDNs are expanded. Any region as a source, built-in or defined by you, is assumed to include untrusted public addresses. Rules limited to the trusted range are never an issue, whatever their destination: known systems they lead to are `restricted`, and destinations that do not resolve or are otherwise unknown are ignored.
 
 ### Ranges
 

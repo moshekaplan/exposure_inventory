@@ -189,12 +189,15 @@ class AddressExpander:
         )
 
     def _region(self, scope, name, entry):
+        """Regions always count as outside, even if the addresses listed here are all trusted."""
         head = step("region", name, scope)
         leaves = []
         for value in members(entry, "address"):
             leaf = self._literal(value)
-            leaves.append(replace(leaf, chain=(head,) + leaf.chain))
-        return tuple(leaves) or (Leaf("region", name, chain=(head,), unresolved="Region defines no addresses"),)
+            leaves.append(replace(leaf, chain=(head,) + leaf.chain, external=True))
+        return tuple(leaves) or (
+            Leaf("region", name, chain=(head,), unresolved="Region defines no addresses", external=True),
+        )
 
     def _group(self, scope, origin, name, entry, active):
         filter_text = text(entry, "dynamic/filter")

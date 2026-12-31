@@ -54,7 +54,7 @@ class Leaf:
     kind:        'fqdn' if `value` is a hostname; anything else is only shown
     chain:       the steps that led here, made with step()
     unresolved:  why the addresses are unknown or incomplete; '' if they are known
-    external:    the source is known to be public even though its addresses are not listed
+    external:    as a source, it counts as outside whatever addresses are listed
     """
 
     kind: str

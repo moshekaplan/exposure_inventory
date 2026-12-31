@@ -62,15 +62,14 @@ A hostname that Akamai restricts is still `exposed_direct` if its origin can be 
 
 Enabled allow rules from an external or partner zone (or `any`) match if **any part** of the source is outside RFC1918 and the trusted ranges. Address groups, tag-based groups, ranges, regions and FQDNs are expanded. Rules limited to the trusted range are listed separately, as evidence for `restricted`.
 
-### IT or OT
+### Owners and notes
 
-Port, App-ID, zone and tag evidence gives a **suggestion** only. Confirm it in the overrides file:
+Set `overrides_path` to a file that adds owners and notes to assets:
 
 ```yaml
 - match: scada.example.com     # hostname pattern, address or range
-  technology: OT               # IT or OT
   owner: Plant engineering
-  notes: Confirmed 2026-01
+  notes: Reviewed 2026-01
 ```
 
 ## Limits

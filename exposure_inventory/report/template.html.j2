@@ -82,18 +82,16 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 <input id="search" type="search" placeholder="Search names, addresses, rules, Akamai configurations" aria-label="Search assets">
 <select data-filter="status" aria-label="Status"><option value="">All statuses</option>{% for key, label in status_labels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
 <select data-filter="kind" aria-label="Kind"><option value="">All kinds</option>{% for key, label in kind_labels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
-<select data-filter="technology" aria-label="Technology"><option value="">IT and OT</option><option>IT</option><option>OT</option><option>unclassified</option></select>
 <span id="count" class="muted" aria-live="polite"></span>
 </div>
 {% for asset in report.assets %}
-<details id="{{ asset.id|anchor }}" data-asset data-status="{{ asset.status }}" data-kind="{{ asset.kind }}" data-technology="{{ asset.technology.type }}" data-search="{{ search[asset.id] }}">
-<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b> <span class="muted">{{ kind_labels[asset.kind] }} &middot; {{ asset.technology.type }}{{ '' if asset.technology.confirmed or asset.technology.type == 'unclassified' else ' (suggested)' }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span></summary>
+<details id="{{ asset.id|anchor }}" data-asset data-status="{{ asset.status }}" data-kind="{{ asset.kind }}" data-search="{{ search[asset.id] }}">
+<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b> <span class="muted">{{ kind_labels[asset.kind] }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span></summary>
 <table>
 <tr><th scope="row">Why</th><td><ul>{% for path in asset.paths %}<li>{{ status(path.status) }} <b>{{ path.route }}:</b> {{ path.reason }}</li>{% endfor %}</ul></td></tr>
 {{ row('Addresses', asset.addresses) }}
 {{ row('Internal systems (NAT)', asset.internal_systems) }}
 {% if asset.dns_chain %}<tr><th scope="row">DNS chain</th><td>{{ ([asset.name] + asset.dns_chain)|join(' → ') }}</td></tr>{% endif %}
-{{ row('Technology basis', asset.technology.basis) }}
 {{ row('Owner', asset.owner) }}{{ row('Notes', asset.notes) }}{{ row('Roles', asset.roles) }}{{ row('Tags', asset.tags) }}
 <tr><th scope="row">Seen</th><td>First {{ asset.first_seen }}, last {{ asset.last_seen }}; found by {{ asset.discovered_by|join(', ') }}</td></tr>
 {% if asset.related_assets %}<tr><th scope="row">Related assets</th><td>{% for id in asset.related_assets %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}

@@ -67,11 +67,16 @@ def test_demo_is_traceable_in_both_directions(demo):
                 assert record["id"] in evidence[kind][key]["assets"]
 
 
-def test_nat_and_ot_classification(demo):
+def test_nat_shows_the_internal_system(demo):
     cli.main(["-c", str(demo / "config.yaml")])
     asset = by_id(demo_report(demo))["host:scada.example.com"]
     assert asset["internal_systems"] == ["10.20.0.5"]
-    assert asset["technology"]["type"] == "OT" and "port tcp/502 (Modbus)" in asset["technology"]["basis"]
+
+
+def test_overrides_add_owner_and_notes(demo):
+    cli.main(["-c", str(demo / "config.yaml")])
+    asset = by_id(demo_report(demo))["host:admin.example.com"]
+    assert (asset["owner"], asset["notes"]) == ("Infrastructure team", "Confirmed during the annual review")
 
 
 def test_history_across_runs(demo):

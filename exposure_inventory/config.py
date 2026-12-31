@@ -46,13 +46,6 @@ class DnsConfig:
 
 
 @dataclass
-class ClassificationConfig:
-    overrides_path: str = ""
-    ot_zones: list = field(default_factory=list)
-    ot_tags: list = field(default_factory=list)
-
-
-@dataclass
 class OutputConfig:
     directory: str = "./reports"
     formats: list = field(default_factory=lambda: ["json", "html"])
@@ -63,7 +56,6 @@ class Config:
     firewall: FirewallConfig
     akamai: AkamaiConfig
     dns: DnsConfig
-    classification: ClassificationConfig
     output: OutputConfig
     trusted_public_ranges: list
     owned_public_ranges: list
@@ -125,7 +117,7 @@ def _relative_to(base, value):
     return str(path if path.is_absolute() else base / path)
 
 
-OVERRIDE_KEYS = {"match", "technology", "owner", "notes"}
+OVERRIDE_KEYS = {"match", "owner", "notes"}
 
 
 def load_overrides(path):
@@ -141,8 +133,6 @@ def load_overrides(path):
         unknown = set(entry) - OVERRIDE_KEYS
         if unknown:
             raise ConfigError(f"Unknown override setting(s): {', '.join(sorted(map(str, unknown)))}")
-        if entry.get("technology") not in (None, "IT", "OT"):
-            raise ConfigError(f"Override '{entry['match']}': technology must be IT or OT")
     return entries
 
 
@@ -155,7 +145,7 @@ def load_config(path):
     if not isinstance(raw, dict):
         raise ConfigError("The config file must contain a mapping")
 
-    allowed = {"firewall", "akamai", "dns", "classification", "output",
+    allowed = {"firewall", "akamai", "dns", "output", "overrides_path",
                "trusted_public_ranges", "owned_public_ranges"}
     unknown = sorted(set(raw) - allowed)
     if unknown:
@@ -177,7 +167,6 @@ def load_config(path):
         firewall=_section(FirewallConfig, "firewall", firewall_raw),
         akamai=_section(AkamaiConfig, "akamai", raw.get("akamai")),
         dns=_section(DnsConfig, "dns", raw.get("dns")),
-        classification=_section(ClassificationConfig, "classification", raw.get("classification")),
         output=_section(OutputConfig, "output", raw.get("output")),
         trusted_public_ranges=_ranges("trusted_public_ranges", raw.get("trusted_public_ranges")),
         owned_public_ranges=_ranges("owned_public_ranges", raw.get("owned_public_ranges")),
@@ -207,8 +196,10 @@ def load_config(path):
     fw.api_ca_bundle = _relative_to(base, fw.api_ca_bundle)
     config.akamai.data_path = _relative_to(base, config.akamai.data_path)
     config.akamai.edgerc_path = _relative_to(base, config.akamai.edgerc_path)
-    config.classification.overrides_path = _relative_to(base, config.classification.overrides_path)
     config.output.directory = _relative_to(base, config.output.directory)
-    if config.classification.overrides_path:
-        config.overrides = load_overrides(config.classification.overrides_path)
+    overrides_path = raw.get("overrides_path") or ""
+    if not isinstance(overrides_path, str):
+        raise ConfigError("'overrides_path' must be a str")
+    if overrides_path:
+        config.overrides = load_overrides(_relative_to(base, overrides_path))
     return config

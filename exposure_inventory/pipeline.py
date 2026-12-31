@@ -123,7 +123,6 @@ def finish(report, changes, stale):
         "assets": len(current), "stale_assets": len(stale),
         "by_status": {s: statuses.get(s, 0) for s in STATUS_PRIORITY},
         "by_kind": dict(Counter(r["kind"] for r in current)),
-        "by_technology": dict(Counter(r["technology"]["type"] for r in current)),
         "matching_firewall_rules": sum(r["category"] in MATCHING for r in rules),
         "rules_by_category": dict(Counter(r["category"] for r in rules)),
         "excluded_private_partner_rules": sorted(

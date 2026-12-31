@@ -3,7 +3,6 @@
 from fnmatch import fnmatchcase
 
 from . import firewallview as fw
-from . import technology
 from .collectors import akamai_appsec as waf
 from .collectors.akamai_dns import HOST_TYPES
 from .collectors.paloalto import rules as fwrules
@@ -416,12 +415,7 @@ def _override(asset, overrides):
 
 def to_record(asset, config):
     """The JSON form of an asset. Evidence is referenced by ID."""
-    rules = [match.rule for match, _ in asset.rules.values()]
-    tech = technology.suggest(rules, asset.tags | {t for r in rules for t in r.tags}, config.classification,
-                              bool(asset.properties or asset.protections))
     override = _override(asset, config.overrides)
-    if override.get("technology"):
-        tech = {"type": override["technology"], "confirmed": True, "basis": [f"override '{override['match']}'"]}
     lists = sorted({i for p in asset.protections.values() for i in p.network_lists})
     status = asset.status
     return {
@@ -429,7 +423,7 @@ def to_record(asset, config):
         "potentially_out_of_scope": status == RESTRICTED,
         "addresses": asset.addresses.to_strings(),
         "internal_systems": sorted(asset.internal),
-        "technology": tech, "owner": override.get("owner", ""), "notes": override.get("notes", ""),
+        "owner": override.get("owner", ""), "notes": override.get("notes", ""),
         "roles": sorted(asset.roles), "tags": sorted(asset.tags), "discovered_by": sorted(asset.sources),
         "reasons": [p["reason"] for p in asset.paths if p["status"] == status],
         "paths": sorted(asset.paths, key=lambda p: STATUS_PRIORITY.index(p["status"])),

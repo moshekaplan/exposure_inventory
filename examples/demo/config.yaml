@@ -20,8 +20,7 @@ dns:
     shop.saas-vendor.test: [151.101.1.1]
     old-app.cloud-host.test: []
 
-classification:
-  overrides_path: overrides.yaml
+overrides_path: overrides.yaml
 
 output:
   directory: reports

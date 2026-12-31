@@ -40,10 +40,7 @@ dns:
   timeout_seconds: 5.0
   hosts: {}                         # fixed answers, e.g. {app.example.com: [198.51.100.7]}
 
-classification:
-  overrides_path: ""                # e.g. overrides.yaml
-  ot_zones: []                      # destination zones that contain OT systems
-  ot_tags: []                       # firewall tags that mark OT systems
+overrides_path: ""                  # owners and notes, e.g. overrides.yaml
 
 output:
   directory: reports

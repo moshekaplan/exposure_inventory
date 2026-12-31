@@ -335,3 +335,12 @@ def test_interval_index_matches_brute_force():
     index = IntervalIndex([(s, n) for n, s in enumerate(sets)])
     for query in sets[:100]:
         assert index.overlapping(query) == [n for n, s in enumerate(sets) if s.overlaps(query)]
+
+
+def test_rule_limited_to_trusted_and_owned_ranges_is_restricted(env):
+    """Services of the firewall itself and Akamai IP restrictions are judged by the same config.trusted."""
+    e = env(panorama(group_xml("DG", rule("office", ["203.0.113.0/24", "198.51.100.0/24"]))))
+    report, assets = finished(e)
+    assert assets["address:198.51.100.10"]["status"] == "restricted"
+    assert report["summary"]["matching_firewall_rules"] == 0
+    assert IPSet.parse("203.0.113.0/24", "198.51.100.0/24") == e.config.trusted

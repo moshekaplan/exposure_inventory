@@ -53,7 +53,7 @@ class FirewallView:
         self._context = {settings.key: (settings, data) for settings, data in firewalls}
         self._trusted = config.trusted
         self._cache = {}
-        self.behind = config.owned
+        self.behind = config.trusted
         self.nat_targets = IPSet()
         for nat in self.nat_rules:
             if not nat.original.covers_a_whole_family():
@@ -63,7 +63,7 @@ class FirewallView:
             self.behind = self.behind | service.addresses
         self._own, self.nat_outside_ranges = None, []
         if own_only:
-            base = RFC1918 | config.owned
+            base = RFC1918 | config.trusted
             self._own = base
             for service in self.services:
                 self._own = self._own | service.addresses

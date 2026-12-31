@@ -105,11 +105,8 @@ class Config:
 
     @property
     def trusted(self):
-        return IPSet.parse(*self.trusted_public_ranges)
-
-    @property
-    def owned(self):
-        return IPSet.parse(*self.owned_public_ranges) | self.trusted
+        """Public space that is not "outside": neither as the source of a rule, nor as the place of a system."""
+        return IPSet.parse(*self.trusted_public_ranges, *self.owned_public_ranges)
 
     @property
     def akamai_ranges(self):

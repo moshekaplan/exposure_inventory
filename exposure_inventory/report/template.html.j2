@@ -82,7 +82,7 @@ summary { cursor: pointer; overflow-wrap: anywhere; } details[open] > summary { 
 <button type="button" data-status="{{ key }}"><b>{{ count }}</b>{{ status_labels[key] }}</button>
 {% endfor %}
 </div>
-<p>{{ report.summary.assets }} assets. {{ report.summary.matching_firewall_rules }} firewall rules allow sources outside RFC1918 and the trusted range.
+<p>{{ report.summary.assets }} assets. {{ report.summary.matching_firewall_rules }} firewall rules allow sources outside RFC1918 and your trusted and owned ranges.
 Hostnames and the addresses behind them are listed as separate, linked assets.
 {% if report.summary.suppressed_assets or report.summary.suppressed_firewall_rules %}<a href="#suppressed">{{ report.summary.suppressed_assets }} asset(s) and {{ report.summary.suppressed_firewall_rules }} firewall rule(s) are suppressed</a> and not counted.{% endif %}
 {% if report.summary.excluded_private_partner_rules %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}

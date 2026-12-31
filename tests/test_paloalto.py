@@ -43,6 +43,9 @@ def categories(data):
         ("2001:db8::/32", "exposed"),
         ("US", "exposed"),
         ("203.0.113.7", "trusted_only"),
+        ("198.51.100.7", "trusted_only"),  # owned_public_ranges
+        (["203.0.113.0/24", "198.51.100.0/24", "10.0.0.0/8"], "trusted_only"),
+        (["203.0.113.0/24", "198.51.100.0/24", "8.8.8.8"], "exposed"),
         ("192.0.2.5", "akamai_only"),
         ("192.168.1.0/24", "private_only"),
         ("panw-known-ip-list", "uncertain_source"),

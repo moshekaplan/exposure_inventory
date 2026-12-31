@@ -21,7 +21,8 @@ firewall:
   # Set to true if Panorama is configured so that ancestor objects take precedence.
   ancestor_objects_take_precedence: false
 
-# Sources in these ranges do not count as outside. Also used to judge Akamai IP restrictions.
+# Sources in these ranges do not count as outside, in firewall rules and in Akamai IP restrictions.
+# owned_public_ranges are trusted in the same way, so there is no need to repeat them here.
 trusted_public_ranges:
   - 203.0.113.0/24
 

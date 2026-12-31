@@ -3,29 +3,31 @@
 import logging
 from collections import Counter
 
-from . import __version__
-from .collectors import akamai_appsec, akamai_dns, akamai_property, paloalto
+from . import __version__, policy
+from .collectors import DNS_TYPES, FIREWALL_TYPES, akamai_appsec, akamai_dns, akamai_property
 from .collectors.akamai_client import AkamaiError, create_client
-from .collectors.paloalto import rules as fwrules
-from .correlate import APPSEC, DNS, FIREWALL, NEEDS_REVIEW, PROPERTY, RESTRICTED, STATUS_PRIORITY, Correlator, to_record
+from .collectors.base import SourceError
+from .correlate import APPSEC, NEEDS_REVIEW, PROPERTY, RESTRICTED, STATUS_PRIORITY, Correlator, to_record
+from .models import DnsData, FirewallData, assign_ids
 from .resolver import Resolver
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
-MATCHING = (fwrules.EXPOSED, fwrules.AKAMAI_ONLY, fwrules.UNCERTAIN)
+SCHEMA_VERSION = 2
+AKAMAI_DNS = "akamai_dns"
+MATCHING = (policy.EXPOSED, policy.AKAMAI_ONLY, policy.UNCERTAIN)
 
 
-def _collect(name, label, sources, function, empty, client_origin=None):
+def _collect(name, label, sources, function, empty):
     """Runs one collector. A failure is recorded and leaves the other sources usable."""
     log.info("Reading %s", label)
     try:
         data = function()
-    except (paloalto.FirewallConfigError, AkamaiError) as exc:
+    except SourceError as exc:
         log.error("%s: %s", label, exc)
         sources[name] = {"label": label, "status": "failed", "error": str(exc), "warnings": []}
         return empty
-    except (KeyError, TypeError, AttributeError) as exc:
+    except (LookupError, TypeError, ValueError, AttributeError) as exc:
         log.exception("%s: unexpected data", label)
         sources[name] = {
             "label": label,
@@ -35,97 +37,161 @@ def _collect(name, label, sources, function, empty, client_origin=None):
         }
         return empty
     sources[name] = {
+        **getattr(data, "details", {}),
         "label": label,
         "status": "partial" if getattr(data, "failed", False) else "ok",
         "warnings": data.warnings,
     }
-    if client_origin:
-        sources[name]["origin"] = client_origin
     for warning in data.warnings:
         log.warning("%s: %s", label, warning)
     return data
 
 
+def _read_firewalls(config, resolver, sources):
+    """Returns (settings, data) for every configured firewall, including failed ones."""
+    firewalls = []
+    for settings in config.firewalls:
+
+        def read(settings=settings):
+            data = FIREWALL_TYPES[settings.type].collect(settings.options, settings, resolver)
+            return policy.analyze(data, settings, config)
+
+        data = _collect(settings.key, settings.label, sources, read, FirewallData())
+        for items in (data.rules, data.nat_rules, data.device_services):
+            assign_ids(items, settings.key, qualified=bool(settings.name))
+        sources[settings.key]["settings"] = {
+            "external_zones": settings.external_zones,
+            "partner_zones": settings.partner_zones,
+            "exclude_private_partner_sources": settings.exclude_private_partner_sources,
+            "exclude_private_external_destinations": settings.exclude_private_external_destinations,
+        }
+        firewalls.append((settings, data))
+    return firewalls
+
+
+def _read_akamai(config, client, sources):
+    """Returns the DNS, property and security data. They share one connection."""
+    dns, properties, appsec = DnsData(), akamai_property.PropertyData(), akamai_appsec.AppSecData()
+    labels = {PROPERTY: "Akamai Property Manager", APPSEC: "Akamai Application Security"}
+    if config.akamai.edge_dns:
+        labels = {AKAMAI_DNS: "Akamai Edge DNS", **labels}
+    if not config.akamai.enabled:
+        sources.update({name: {"label": label, "status": "disabled", "warnings": []} for name, label in labels.items()})
+        return dns, properties, appsec
+    try:
+        client = client or create_client(config.akamai)
+    except AkamaiError as exc:
+        log.error("Akamai: %s", exc)
+        for name, label in labels.items():
+            sources[name] = {"label": label, "status": "failed", "error": str(exc), "warnings": []}
+        return dns, properties, appsec
+
+    def collect(name, function, empty):
+        data = _collect(name, labels[name], sources, function, empty)
+        sources[name]["origin"] = getattr(client, "origin", "")
+        return data
+
+    if config.akamai.edge_dns:
+        dns = collect(AKAMAI_DNS, lambda: akamai_dns.collect(client, config.akamai.zones), dns)
+    properties = collect(PROPERTY, lambda: akamai_property.collect(client), properties)
+    appsec = collect(APPSEC, lambda: akamai_appsec.collect(client, config.trusted), appsec)
+    sources[APPSEC]["configurations"] = appsec.configurations
+    return dns, properties, appsec
+
+
+def _merge_dns(results, sources):
+    """Combines the records of all DNS sources, and points out subdomains that none of them covers."""
+    records = []
+    for key, data, qualified in results:
+        assign_ids(data.records, key, qualified)
+        sources[key]["zones"] = data.zones
+        records += data.records
+    known = {zone["zone"] for _, data, _ in results for zone in data.zones}
+    for record in records:
+        if record.type == "NS" and record.name != record.zone and record.name not in known:
+            _warn(
+                sources[record.source_key],
+                f"Subdomain '{record.name}' is delegated to {', '.join(record.values)}; "
+                "its records are not in any configured DNS source.",
+            )
+    return records
+
+
+def _warn(source, message):
+    log.warning("%s: %s", source["label"], message)
+    source["warnings"].append(message)
+
+
 def run(config, now, client=None, resolver=None):
     resolver = resolver or Resolver(config.dns.resolvers, config.dns.timeout_seconds, config.dns.hosts)
     sources = {}
-
-    firewall = _collect(
-        FIREWALL, "Panorama configuration", sources, lambda: paloalto.collect(config, resolver), paloalto.FirewallData()
-    )
-    sources[FIREWALL].update(firewall.source)
-
-    dns, properties, appsec = akamai_dns.DnsData(), akamai_property.PropertyData(), akamai_appsec.AppSecData()
-    akamai = ((DNS, "Akamai Edge DNS"), (PROPERTY, "Akamai Property Manager"), (APPSEC, "Akamai Application Security"))
-    if config.akamai.enabled:
-        try:
-            client = client or create_client(config.akamai)
-        except AkamaiError as exc:
-            log.error("Akamai: %s", exc)
-            for name, label in akamai:
-                sources[name] = {"label": label, "status": "failed", "error": str(exc), "warnings": []}
-        else:
-            origin = getattr(client, "origin", "")
-            dns = _collect(*akamai[0], sources, lambda: akamai_dns.collect(client, config.akamai.zones), dns, origin)
-            properties = _collect(*akamai[1], sources, lambda: akamai_property.collect(client), properties, origin)
-            appsec = _collect(
-                *akamai[2], sources, lambda: akamai_appsec.collect(client, config.trusted), appsec, origin
-            )
-            sources[DNS]["zones"] = dns.zones
-            sources[APPSEC]["configurations"] = appsec.configurations
-    else:
-        for name, label in akamai:
-            sources[name] = {"label": label, "status": "disabled", "warnings": []}
+    firewalls = _read_firewalls(config, resolver, sources)
+    akamai_records, properties, appsec = _read_akamai(config, client, sources)
+    dns_results = [(AKAMAI_DNS, akamai_records, False)] if AKAMAI_DNS in sources else []
+    for settings in config.dns_sources:
+        data = _collect(
+            settings.key,
+            settings.label,
+            sources,
+            lambda settings=settings: DNS_TYPES[settings.type].collect(settings.options),
+            DnsData(),
+        )
+        dns_results.append((settings.key, data, True))
+    records = _merge_dns(dns_results, sources)
 
     log.info("Correlating results")
     available = {name: source["status"] == "ok" for name, source in sources.items()}
-    correlator = Correlator(config, firewall, dns, properties, appsec, resolver, available)
-    assets = correlator.run()
-    records = [to_record(asset, config) for asset in assets]
-    known = {r["id"] for r in records}
-    for record in records:
-        record["related_assets"] = [i for i in record["related_assets"] if i in known]
+    correlator = Correlator(
+        config,
+        firewalls,
+        records,
+        properties,
+        appsec,
+        resolver,
+        firewalls_complete=all(available[settings.key] for settings, _ in firewalls),
+        appsec_complete=available[APPSEC],
+    )
+    assets = [to_record(asset, config) for asset in correlator.run()]
+    known = {a["id"] for a in assets}
+    for asset in assets:
+        asset["related_assets"] = [i for i in asset["related_assets"] if i in known]
 
     evidence = {
-        "firewall_rules": {r.id: r.to_evidence() for r in firewall.rules},
-        "nat_rules": {n.id: n.to_evidence() for n in firewall.nat_rules},
-        "firewall_services": {s.id: s.to_evidence() for s in firewall.device_services},
-        "dns_records": {r.id: r.to_evidence() for r in dns.records},
+        "firewall_rules": {r.id: r.to_evidence() for r in correlator.fw.rules},
+        "nat_rules": {n.id: n.to_evidence() for n in correlator.fw.nat_rules},
+        "firewall_services": {s.id: s.to_evidence() for s in correlator.fw.services},
+        "dns_records": {r.id: r.to_evidence() for r in records},
         "akamai_properties": {p.id: p.to_evidence() for p in properties.properties},
         "akamai_waf": {p.id: p.to_evidence() for p in appsec.protections},
         "network_lists": {n.id: n.to_evidence() for n in appsec.network_lists.values()},
         "dns_lookups": {name: vars(r) for name, r in sorted(resolver.results().items())},
     }
-    any_excluded = False
-    for rule in firewall.rules:
-        excluded, everything = correlator.fw.excluded_destinations(rule)
-        evidence["firewall_rules"][rule.id].update(excluded_destinations=excluded, all_destinations_excluded=everything)
-        any_excluded = any_excluded or bool(excluded)
-    if any_excluded:
-        for zone in sorted(firewall.unchecked_zones):
-            message = (
-                f"Private destinations of rules from zone '{zone}' were excluded, but the templates do not show "
-                "the zone's interface addresses, so tunnels or upstream NAT could not be ruled out."
+    for settings, data in firewalls:
+        any_excluded = False
+        for rule in data.rules:
+            excluded, everything = correlator.fw.excluded_destinations(rule)
+            evidence["firewall_rules"][rule.id].update(
+                excluded_destinations=excluded, all_destinations_excluded=everything
             )
-            log.warning("Panorama configuration: %s", message)
-            sources[FIREWALL]["warnings"].append(message)
+            any_excluded = any_excluded or bool(excluded)
+        for zone in sorted(data.unchecked_zones) if any_excluded else ():
+            _warn(
+                sources[settings.key],
+                f"Private destinations of rules from zone '{zone}' were excluded, but the configuration does not show "
+                "the zone's interface addresses, so tunnels or upstream NAT could not be ruled out.",
+            )
     return {
         "schema_version": SCHEMA_VERSION,
         "tool_version": __version__,
         "generated_at": now,
         "complete": all(available.values()),
         "settings": {
-            "external_zones": config.firewall.external_zones,
-            "partner_zones": config.firewall.partner_zones,
-            "exclude_private_partner_sources": config.firewall.exclude_private_partner_sources,
-            "exclude_private_external_destinations": config.firewall.exclude_private_external_destinations,
-            "ancestor_objects_take_precedence": config.firewall.ancestor_objects_take_precedence,
             "trusted_public_ranges": config.trusted_public_ranges,
             "owned_public_ranges": config.owned_public_ranges,
             "akamai_origin_access_ranges": config.akamai.origin_access_ranges,
         },
         "sources": sources,
-        "assets": records,
+        "assets": assets,
         "evidence": evidence,
     }
 
@@ -156,7 +222,7 @@ def finish(report, changes, stale):
         "matching_firewall_rules": sum(r["category"] in MATCHING and not r["all_destinations_excluded"] for r in rules),
         "rules_by_category": dict(Counter(r["category"] for r in rules)),
         "excluded_private_partner_rules": sorted(
-            r["name"] for r in rules if r["category"] == fwrules.PRIVATE_PARTNER_ONLY
+            r["name"] for r in rules if r["category"] == policy.PRIVATE_PARTNER_ONLY
         ),
         "excluded_private_destination_rules": sorted(r["name"] for r in rules if r["excluded_destinations"]),
         "potentially_out_of_scope": statuses.get(RESTRICTED, 0),

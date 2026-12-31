@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 
-from .collectors.akamai_dns import HOST_TYPES
+from .models import HOST_TYPES
 from .netset import IPSet
 from .resolver import normalize
 
@@ -88,7 +88,8 @@ class DnsView:
                 return view
             alias = next((r for r in records if r.type == "CNAME" and r.values), None)
             if alias is None:
-                view.addresses = [v for r in records if r.type in ("A", "AAAA") for v in r.values]
+                # Several sources can hold the same zone, so drop repeated addresses.
+                view.addresses = list(dict.fromkeys(v for r in records if r.type in ("A", "AAAA") for v in r.values))
                 if not view.addresses:
                     view.problem = f"'{current}' has no addresses"
                 return view

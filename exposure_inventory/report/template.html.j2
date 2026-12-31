@@ -1,5 +1,6 @@
 {% macro status(value) %}<span class="status {{ value }}">{{ status_labels[value] }}</span>{% endmacro %}
 {% macro asset_link(id) %}{% if id in names %}<a href="#{{ id|anchor }}">{{ names[id] }}</a>{% else %}{{ id }}{% endif %}{% endmacro %}
+{% macro source_label(item) %}{{ report.sources[item.found_in].label }}{% endmacro %}
 {% macro asset_links(item) %}
 <p><b>Assets:</b>
 {% for id in item.get('assets', []) %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}</p>
@@ -59,7 +60,7 @@ summary { cursor: pointer; overflow-wrap: anywhere; } details[open] > summary { 
 </div>
 <p>{{ report.summary.assets }} assets. {{ report.summary.matching_firewall_rules }} firewall rules allow sources outside RFC1918 and the trusted range.
 Hostnames and the addresses behind them are listed as separate, linked assets.
-{% if report.summary.excluded_private_partner_rules and report.settings.exclude_private_partner_sources %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}
+{% if report.summary.excluded_private_partner_rules %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}
 {% if report.summary.excluded_private_destination_rules %}{{ report.summary.excluded_private_destination_rules|length }} rule(s) allow internet sources to private addresses, which the internet cannot route to; those destinations were excluded: {% for rule in evidence.firewall_rules.values() if rule.excluded_destinations %}<a href="#{{ rule.id }}">{{ rule.name }}</a>{{ ', ' if not loop.last }}{% endfor %}. They may be mistakes or leftovers.{% endif %}</p>
 
 <h2 id="changes">Changes</h2>
@@ -118,7 +119,7 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 {{ asset_links(rule) }}
 <table>
 {{ row('Location', rule.xpath) }}{{ row('UUID', rule.uuid) }}{{ row('Description', rule.description) }}
-{{ row('Device groups', rule.applies_to_device_groups) }}
+{{ row('Found in', source_label(rule)) }}{{ row('Device groups', rule.applies_to_device_groups) }}
 <tr><th scope="row">Zones</th><td>{{ rule.from_zones|join(', ') }} &rarr; {{ rule.to_zones|join(', ') or 'same zone' }}</td></tr>
 {{ expansion('Source', rule.source) }}
 {{ row('Outside sources', rule.external_source_addresses) }}
@@ -135,14 +136,14 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 {% for nat in evidence.nat_rules.values() %}
 <details id="{{ nat.id }}"><summary><b>{{ nat.name }}</b> <span class="muted">{{ nat.original_destination|join(', ') }} &rarr; {{ nat.translated_to|join(', ') }}</span></summary>
 {{ asset_links(nat) }}
-<table>{{ row('Kind', nat.kind) }}{{ row('Location', nat.xpath) }}{{ row('Translated port', nat.translated_port) }}{{ row('Unresolved', nat.unresolved) }}</table></details>
+<table>{{ row('Found in', source_label(nat)) }}{{ row('Kind', nat.kind) }}{{ row('Location', nat.xpath) }}{{ row('Translated port', nat.translated_port) }}{{ row('Unresolved', nat.unresolved) }}</table></details>
 {% endfor %}
 
 <h3>Firewall services ({{ evidence.firewall_services|length }})</h3>
 {% for item in evidence.firewall_services.values() %}
 <details id="{{ item.id }}"><summary><b>{{ item.service }}</b> <span class="muted">{{ item.name }} &middot; {{ item.interface }} ({{ item.zone }})</span></summary>
 {{ asset_links(item) }}
-<table>{{ row('Location', item.xpath) }}{{ row('Addresses', item.addresses) }}{{ row('Permitted sources', item.permitted_sources) }}</table></details>
+<table>{{ row('Found in', source_label(item)) }}{{ row('Location', item.xpath) }}{{ row('Addresses', item.addresses) }}{{ row('Permitted sources', item.permitted_sources) }}</table></details>
 {% endfor %}
 
 <h3>Akamai properties ({{ evidence.akamai_properties|length }})</h3>
@@ -174,21 +175,24 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 {% endfor %}
 
 <h3>DNS records used ({{ dns_records|length }})</h3>
-<table><thead><tr><th>Name</th><th>Type</th><th>Values</th><th>Zone</th><th>Assets</th></tr></thead><tbody>
+<table><thead><tr><th>Name</th><th>Type</th><th>Values</th><th>Zone</th><th>Source</th><th>Assets</th></tr></thead><tbody>
 {% for record in dns_records %}
-<tr id="{{ record.id }}"><td>{{ record.name }}</td><td>{{ record.type }}</td><td>{{ record['values']|join(', ') }}</td><td>{{ record.zone }}</td><td>{% for id in record.get('assets', []) %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+<tr id="{{ record.id }}"><td>{{ record.name }}</td><td>{{ record.type }}</td><td>{{ record['values']|join(', ') }}</td><td>{{ record.zone }}</td><td>{{ source_label(record) }}</td><td>{% for id in record.get('assets', []) %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
 {% endfor %}
 </tbody></table>
 
 <h2 id="sources">Sources and settings</h2>
 <table>
 {% for source in report.sources.values() %}
-<tr><th scope="row">{{ source.label }}</th><td>{{ source.status }}{% if source.origin is defined %} &middot; {{ source.origin }}{% endif %}{% if source.sha256 is defined %}<br>SHA-256 {{ source.sha256 }}, loaded {{ source.loaded_at }}{% if source.file_modified is defined %}, file modified {{ source.file_modified }}{% endif %}<br>Device groups: {{ source.device_groups|join(', ') }}{% endif %}
+<tr><th scope="row">{{ source.label }}</th><td>{{ source.status }}{% if source.origin is defined %} &middot; {{ source.origin }}{% endif %}{% for key, title in (('sha256', 'SHA-256'), ('loaded_at', 'Loaded'), ('file_modified', 'File modified'), ('device_groups', 'Device groups'), ('ancestor_objects_take_precedence', 'Ancestor objects take precedence')) if source[key] is defined %}
+<br>{{ title }}: {{ source[key]|join(', ') if source[key] is sequence and source[key] is not string else source[key] }}
+{% endfor %}
+{% for key, value in source.get('settings', {}).items() %}<br>{{ key|replace('_', ' ')|capitalize }}: {{ value|join(', ') if value is sequence and value is not string else value }}{% endfor %}
 {% if source.warnings %}<ul>{% for warning in source.warnings %}<li class="warn">{{ warning }}</li>{% endfor %}</ul>{% endif %}</td></tr>
 {% endfor %}
 {% for key, value in report.settings.items() %}<tr><th scope="row">{{ key|replace('_', ' ') }}</th><td>{{ value|join(', ') if value is sequence and value is not string else value }}</td></tr>{% endfor %}
 </table>
-<p class="muted">The firewall data shows what was committed in Panorama, which may not have been pushed to every firewall. Assets are never marked as restricted because data is missing.</p>
+<p class="muted">The firewall data shows what was configured (for Panorama, committed), which may not be active on every firewall. Assets are never marked as restricted because data is missing.</p>
 <script>{{ script }}</script>
 </body>
 </html>

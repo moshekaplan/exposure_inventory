@@ -5,10 +5,9 @@ admitted by the built-in intrazone rule, so they never show up as explicit secur
 """
 
 import contextlib
-from dataclasses import dataclass, field
 
+from ...models import DeviceService
 from ...netset import RFC1918, IPSet
-from .rules import evidence_id
 from .scopes import members, text
 
 MANAGEMENT = (
@@ -24,34 +23,6 @@ MANAGEMENT = (
     "response-pages",
 )
 IGNORED_MANAGEMENT = ("response-pages", "http-ocsp")
-
-
-@dataclass
-class DeviceService:
-    id: str
-    service: str
-    name: str
-    template: str
-    xpath: str
-    interface: str
-    zone: str
-    addresses: IPSet
-    address_text: list
-    permitted: IPSet = field(default_factory=IPSet.everything)
-    permitted_text: list = field(default_factory=lambda: ["any"])
-
-    def to_evidence(self):
-        return {
-            "id": self.id,
-            "service": self.service,
-            "name": self.name,
-            "template": self.template,
-            "xpath": self.xpath,
-            "interface": self.interface,
-            "zone": self.zone,
-            "addresses": self.address_text,
-            "permitted_sources": self.permitted_text,
-        }
 
 
 def _units(root):
@@ -76,7 +47,7 @@ def collect(root, zones, warnings):
     found = {}
     for unit in _units(root):
         for service in _collect_unit(unit, zones, warnings):
-            found.setdefault(service.id, service)
+            found.setdefault(service.identity, service)
     return list(found.values())
 
 
@@ -173,15 +144,14 @@ def _collect_unit(unit, zones, warnings):
                 "template, so it cannot be matched to DNS records."
             )
         return DeviceService(
-            evidence_id("device", key[1], service, name, interface),
-            service,
-            name,
-            key[1],
-            f"/config/devices/entry/{key[0]}/entry[@name='{key[1]}']/config/devices/entry/{xpath}",
-            interface,
-            zone_of[interface],
-            parsed,
-            shown,
+            service=service,
+            name=name,
+            interface=interface,
+            zone=zone_of[interface],
+            addresses=parsed,
+            address_text=shown,
+            template=key[1],
+            xpath=f"/config/devices/entry/{key[0]}/entry[@name='{key[1]}']/config/devices/entry/{xpath}",
             **extra,
         )
 

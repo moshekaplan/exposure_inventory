@@ -1,8 +1,8 @@
-"""Answers "who can reach these addresses through the firewall?", with the evidence."""
+"""Answers "who can reach these addresses through the firewalls?", with the evidence."""
 
 from dataclasses import dataclass
 
-from .collectors.paloalto import rules as r
+from . import policy as r
 from .netset import NOT_INTERNET_ROUTABLE, RFC1918, IntervalIndex, IPSet
 
 EXPOSED = "exposed"
@@ -38,20 +38,19 @@ def worst(states):
 
 
 class FirewallView:
-    def __init__(self, data, config, available):
-        self.available = available
-        self.rules = data.rules
-        self.nat_rules = data.nat_rules
-        self.services = data.device_services
-        self._external_zones = set(config.firewall.external_zones)
+    def __init__(self, firewalls, config):
+        """`firewalls` holds (FirewallSettings, FirewallData) tuples."""
+        self.rules = [rule for _, data in firewalls for rule in data.rules]
+        self.nat_rules = [nat for _, data in firewalls for nat in data.nat_rules]
+        self.services = [service for _, data in firewalls for service in data.device_services]
+        # Zone names and private paths only mean something within their own firewall.
+        self._context = {settings.key: (settings, data) for settings, data in firewalls}
         self._trusted = config.trusted
-        self._exclude_private = config.firewall.exclude_private_external_destinations
-        self._private_paths = data.private_paths
         self._cache = {}
         self.behind = config.owned
         self.nat_targets = IPSet()
         for nat in self.nat_rules:
-            if not self.is_broad(nat.original):
+            if not nat.original.covers_a_whole_family():
                 self.behind = self.behind | nat.original
                 self.nat_targets = self.nat_targets | nat.translated
         for service in self.services:
@@ -66,25 +65,29 @@ class FirewallView:
             ]
         )
         self._service_index = IntervalIndex([(s.addresses, s) for s in self.services])
-        self._nat_index = IntervalIndex([(n.original, n) for n in self.nat_rules if not self.is_broad(n.original)])
+        self._nat_index = IntervalIndex(
+            [(nat.original, nat) for nat in self.nat_rules if not nat.original.covers_a_whole_family()]
+        )
 
-    @staticmethod
-    def is_broad(addresses):
-        return any(start == 0 and end in (2**32 - 1, 2**128 - 1) for _, start, end in addresses.intervals)
+    def suffix(self, item):
+        """Names the firewall of a rule or service, if firewalls have names."""
+        name = self._context[item.source_key][0].name
+        return f" on {name}" if name else ""
 
     def leads_outside(self, rule):
         """True for rules whose destination is itself an external zone, such as partner internet access."""
-        return bool(rule.to_zones) and set(rule.to_zones) <= self._external_zones
+        return bool(rule.to_zones) and set(rule.to_zones) <= set(self._context[rule.source_key][0].external_zones)
 
     def private_path(self, rule):
         """Why private destinations may be reachable from the rule's external zones, or ''."""
-        zones = self._external_zones if "any" in rule.from_zones else self._external_zones & set(rule.from_zones)
-        return "; ".join(f"zone {z} {reason}" for z in sorted(zones) for reason in self._private_paths.get(z, []))
+        settings, data = self._context[rule.source_key]
+        zones = [z for z in sorted(set(settings.external_zones)) if "any" in rule.from_zones or z in rule.from_zones]
+        return "; ".join(f"zone {z} {reason}" for z in zones for reason in data.private_paths.get(z, []))
 
     def is_unroutable(self, rule, addresses):
         """True if only the internet could use the rule, and it cannot route to these addresses."""
         return bool(
-            self._exclude_private
+            self._context[rule.source_key][0].exclude_private_external_destinations
             and addresses
             and addresses.issubset(RFC1918)
             and "partner" not in rule.zone_roles
@@ -107,10 +110,10 @@ class FirewallView:
     def rule_state(self, rule, addresses=None):
         """The state of one rule for a destination, and why."""
         state = RULE_STATE[rule.category]
-        label = f"Rule '{rule.name}'"
+        label = f"Rule '{rule.name}'{self.suffix(rule)}"
         if self.is_unroutable(rule, addresses):
             hint = (
-                " (it is the internal address of a NAT rule, but PAN-OS matches the public one)"
+                " (it is the internal address of a NAT rule, but the firewall matches the public one)"
                 if addresses.overlaps(self.nat_targets)
                 else ""
             )
@@ -121,7 +124,7 @@ class FirewallView:
             if addresses and addresses.issubset(NOT_INTERNET_ROUTABLE) and "partner" not in rule.zone_roles:
                 if addresses.overlaps(self.nat_targets) and addresses.issubset(RFC1918):
                     return REVIEW, (
-                        f"{label} uses the internal (post-NAT) address; PAN-OS matches the public "
+                        f"{label} uses the internal (post-NAT) address; the firewall matches the public "
                         "address, so the rule may not work as intended"
                     )
                 path = self.private_path(rule)
@@ -147,9 +150,10 @@ class FirewallView:
 
     def service_state(self, service):
         outside = service.permitted - self._trusted - RFC1918
+        where = f"{service.interface}{self.suffix(service)}"
         if outside:
-            return EXPOSED, f"{service.service} is available on {service.interface} in zone {service.zone}"
-        return TRUSTED, f"{service.service} on {service.interface} accepts only the trusted range"
+            return EXPOSED, f"{service.service} is available on {where} in zone {service.zone}"
+        return TRUSTED, f"{service.service} on {where} accepts only the trusted range"
 
     def matches(self, addresses):
         if addresses not in self._cache:

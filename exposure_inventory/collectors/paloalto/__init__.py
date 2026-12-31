@@ -1,44 +1,55 @@
-"""Reads a Panorama configuration and returns everything relevant to outside exposure."""
+"""Reads a Panorama configuration."""
 
 from dataclasses import dataclass, field
 
+from ...models import FirewallData
+from ..base import path_option
 from . import device_services, loader
 from .loader import FirewallConfigError
 from .objects import AddressExpander, ServiceExpander
 from .rules import RuleReader
 from .scopes import Scopes
 
-__all__ = ["FirewallConfigError", "FirewallData", "collect"]
+__all__ = ["FirewallConfigError", "PanoramaOptions", "collect"]
 
 
 @dataclass
-class FirewallData:
-    rules: list = field(default_factory=list)
-    nat_rules: list = field(default_factory=list)
-    device_services: list = field(default_factory=list)
-    private_paths: dict = field(default_factory=dict)
-    unchecked_zones: set = field(default_factory=set)
-    source: dict = field(default_factory=dict)
-    warnings: list = field(default_factory=list)
+class PanoramaOptions:
+    source: str = "file"
+    xml_path: str = path_option()
+    api_host: str = ""
+    api_key_env: str = "PANORAMA_API_KEY"
+    api_ca_bundle: str = path_option()
+    device_groups: list = field(default_factory=list)
+    ancestor_objects_take_precedence: bool = False
+
+    def validate(self):
+        if self.source not in ("file", "api"):
+            raise ValueError("'source' must be 'file' or 'api'")
+        if self.source == "file" and not self.xml_path:
+            raise ValueError("'xml_path' is required when source is 'file'")
+        if self.source == "api" and not self.api_host:
+            raise ValueError("'api_host' is required when source is 'api'")
 
 
-def collect(config, resolver):
-    root, source = loader.load(config.firewall)
-    scopes = Scopes(root, config.firewall.device_groups, config.firewall.ancestor_objects_take_precedence)
+def collect(options, settings, resolver):
+    root, details = loader.load(options)
+    scopes = Scopes(root, options.device_groups, options.ancestor_objects_take_precedence)
     addresses = AddressExpander(scopes, resolver)
     resolver.prefetch(addresses.fqdns())
-    reader = RuleReader(scopes, addresses, ServiceExpander(scopes), config)
-    data = FirewallData(
-        rules=reader.security_rules(), nat_rules=reader.nat_rules(), source=source, warnings=scopes.warnings
+    reader = RuleReader(scopes, addresses, ServiceExpander(scopes))
+    warnings = scopes.warnings
+    private_paths, unchecked = device_services.private_paths(root, set(settings.external_zones))
+    return FirewallData(
+        policies=reader.policies(),
+        nat_rules=reader.nat_rules(),
+        device_services=device_services.collect(root, set(settings.zones), warnings),
+        private_paths=private_paths,
+        unchecked_zones=unchecked,
+        details={
+            **details,
+            "device_groups": scopes.selected,
+            "ancestor_objects_take_precedence": options.ancestor_objects_take_precedence,
+        },
+        warnings=warnings,
     )
-    source["device_groups"] = scopes.selected
-
-    zones = config.firewall.external_zones + config.firewall.partner_zones
-    data.device_services = device_services.collect(root, set(zones), data.warnings)
-    data.private_paths, data.unchecked_zones = device_services.private_paths(root, set(config.firewall.external_zones))
-    for zone in zones:
-        if zone not in reader.zones_seen:
-            similar = [z for z in sorted(reader.zones_seen) if z.lower() == zone.lower()]
-            hint = f" Did you mean '{similar[0]}'? Zone names are case-sensitive." if similar else ""
-            data.warnings.append(f"Zone '{zone}' is not used by any security rule.{hint}")
-    return data

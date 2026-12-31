@@ -3,10 +3,10 @@
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 
+from ..models import evidence_id
 from ..netset import RFC1918, IPSet
 from ..resolver import normalize
 from .akamai_client import AkamaiError
-from .paloalto.rules import evidence_id
 
 RESTRICTED = "restricted"
 OPEN = "open"

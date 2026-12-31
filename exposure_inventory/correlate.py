@@ -4,11 +4,10 @@ from fnmatch import fnmatchcase
 
 from . import firewallview as fw
 from .collectors import akamai_appsec as waf
-from .collectors.akamai_dns import HOST_TYPES
-from .collectors.paloalto import rules as fwrules
-from .collectors.paloalto.objects import chain_to_list
 from .dnsview import DnsView
+from .models import HOST_TYPES, chain_to_list
 from .netset import NOT_INTERNET_ROUTABLE, IntervalIndex, IPSet
+from .policy import PRIVATE_ONLY, PRIVATE_PARTNER_ONLY
 
 EXPOSED_DIRECT = "exposed_direct"
 EXPOSED_VIA_AKAMAI = "exposed_via_akamai"
@@ -17,8 +16,6 @@ NO_EXPOSURE = "no_exposure_found"
 NEEDS_REVIEW = "needs_review"
 STATUS_PRIORITY = [EXPOSED_DIRECT, EXPOSED_VIA_AKAMAI, NEEDS_REVIEW, RESTRICTED, NO_EXPOSURE]
 
-FIREWALL = "firewall"
-DNS = "akamai_dns"
 PROPERTY = "akamai_property"
 APPSEC = "akamai_appsec"
 
@@ -61,12 +58,15 @@ class Asset:
 
 
 class Correlator:
-    def __init__(self, config, firewall, dns, properties, appsec, resolver, available):
-        self.config = config
-        self.available = available
-        self.fw = fw.FirewallView(firewall, config, available[FIREWALL])
-        self.dns_data, self.property_data, self.appsec = dns, properties, appsec
-        self.dns = DnsView(dns.by_name(), resolver)
+    def __init__(self, config, firewalls, records, properties, appsec, resolver, firewalls_complete, appsec_complete):
+        self.fw = fw.FirewallView(firewalls, config)
+        self._firewalls_complete = firewalls_complete
+        self._appsec_complete = appsec_complete
+        self._records, self.property_data, self.appsec = records, properties, appsec
+        by_name = {}
+        for record in records:
+            by_name.setdefault(record.name, []).append(record)
+        self.dns = DnsView(by_name, resolver)
         self.assets = {}
         self._by_host, self._wildcard_hosts = {}, []
         for prop in properties.properties:
@@ -98,21 +98,21 @@ class Correlator:
 
     def _host_names(self):
         names = {}
-        for record in self.dns_data.records:
+        for record in self._records:
             # Names such as _dmarc or _acme-challenge hold settings, not systems.
             if record.type in HOST_TYPES and not any(label.startswith("_") for label in record.name.split(".")):
-                names.setdefault(record.name, set()).add(DNS)
+                names.setdefault(record.name, set()).add(record.source_key)
         for prop in self.property_data.properties:
             for host in prop.hostnames:
                 names.setdefault(host, set()).add(PROPERTY)
         for protection in self.appsec.protections:
             names.setdefault(protection.hostname, set()).add(APPSEC)
         for rule in self.fw.rules:
-            if rule.category in (fwrules.PRIVATE_ONLY, fwrules.PRIVATE_PARTNER_ONLY) or rule.destination.negated:
+            if rule.category in (PRIVATE_ONLY, PRIVATE_PARTNER_ONLY) or rule.destination.negated:
                 continue
             for leaf in rule.destination.leaves:
                 if leaf.kind == "fqdn" and not self.fw.is_unroutable(rule, leaf.addresses):
-                    names.setdefault(leaf.value, set()).add(FIREWALL)
+                    names.setdefault(leaf.value, set()).add(rule.source_key)
         return names
 
     def _properties_for(self, host):
@@ -134,7 +134,7 @@ class Correlator:
         if protections:
             state = max((p.state for p in protections), key=waf.SEVERITY.get)
             reasons = [r for p in protections if p.state == state for r in p.reasons]
-        elif not self.available[APPSEC]:
+        elif not self._appsec_complete:
             state, reasons = waf.REVIEW, ["Akamai security configurations are not completely available"]
         else:
             state, reasons = waf.OPEN, ["No Akamai security configuration covers this hostname"]
@@ -151,11 +151,9 @@ class Correlator:
     def _host(self, name, sources):
         view = self.dns.lookup(name)
         asset = Asset("host", name, view.address_set)
-        asset.sources |= sources
+        asset.sources |= sources | {r.source_key for r in view.records}
         asset.dns_chain = view.chain
         asset.records = {r.id: r for r in view.records}
-        if view.records:
-            asset.sources.add(DNS)
         self.assets[asset.id] = asset
         if "*" in name:
             asset.roles.add("wildcard")
@@ -179,9 +177,6 @@ class Correlator:
     def _direct(self, asset, addresses, label):
         """Judges the route from outside straight to an address."""
         route = f"direct to {label}"
-        if not self.available[FIREWALL]:
-            asset.path(NEEDS_REVIEW, route, "Firewall configuration is not available")
-            return fw.REVIEW
         matches = self.fw.matches(addresses)
         for match in matches:
             asset.add_match(match)
@@ -191,6 +186,9 @@ class Correlator:
         if state == fw.EXPOSED:
             for reason in reasons:
                 asset.path(EXPOSED_DIRECT, route, reason)
+        elif not self._firewalls_complete:
+            # A missing firewall can only add access, so nothing less than "exposed" is certain.
+            asset.path(NEEDS_REVIEW, route, "Firewall configuration is not completely available")
         elif state == fw.REVIEW:
             for reason in reasons:
                 asset.path(NEEDS_REVIEW, route, reason)
@@ -213,8 +211,6 @@ class Correlator:
                 route,
                 "Public address that no firewall rule covers; presumed hosted elsewhere and reachable",
             )
-            return "elsewhere"
-        return state
 
     def _akamai_only(self, asset, addresses, route, reasons):
         """The firewall admits only Akamai, so exposure depends on the hostnames Akamai serves."""
@@ -280,9 +276,6 @@ class Correlator:
 
     def _origin_address(self, asset, host, address, bypass, unknown):
         addresses, label = IPSet.parse(address), f"Origin {host} ({address})"
-        if not self.available[FIREWALL]:
-            unknown.append(f"{label}: firewall configuration is not available")
-            return
         matches = self.fw.matches(addresses)
         for match in matches:
             asset.add_match(match)
@@ -290,6 +283,8 @@ class Correlator:
         state = fw.worst(m.state for m in matches)
         if state == fw.EXPOSED:
             bypass += [f"{label}: {m.reason}" for m in matches if m.state == state]
+        elif not self._firewalls_complete:
+            unknown.append(f"{label}: firewall configuration is not completely available")
         elif state == fw.REVIEW:
             unknown += [f"{label}: {m.reason}" for m in matches if m.state == state]
         elif state in (fw.PRIVATE, fw.UNROUTABLE, fw.NONE):
@@ -302,19 +297,19 @@ class Correlator:
 
     # Addresses
 
-    def _address_asset(self, addresses, sources):
+    def _address_asset(self, addresses, source):
         name = ", ".join(addresses.to_strings())
         asset = self.assets.get(f"address:{name}")
         if asset is None:
             asset = Asset("address", name, addresses)
             self.assets[asset.id] = asset
             self._direct(asset, addresses, name)
-        asset.sources |= sources
+        asset.sources.add(source)
         return asset
 
     def _rule_destinations(self):
         for rule in self.fw.rules:
-            if rule.category in (fwrules.PRIVATE_ONLY, fwrules.PRIVATE_PARTNER_ONLY):
+            if rule.category in (PRIVATE_ONLY, PRIVATE_PARTNER_ONLY):
                 continue
             if rule.destination.is_broad:
                 self._broad(rule)
@@ -324,18 +319,18 @@ class Correlator:
                         continue
                     self._fqdn_destination(rule, leaf)
                     groups = [IPSet.parse(a) for a in leaf.addresses.to_strings()]
-                elif self.fw.is_broad(leaf.addresses):
+                elif leaf.addresses.covers_a_whole_family():
                     groups = []
                 else:
                     groups = [leaf.addresses] if leaf.addresses else []
                 for addresses in groups:
                     if self.fw.is_unroutable(rule, addresses):
                         continue
-                    self._address_asset(addresses, {FIREWALL}).tags.update(leaf.tags)
+                    self._address_asset(addresses, rule.source_key).tags.update(leaf.tags)
                 if leaf.unresolved and leaf.kind != "fqdn":
                     self._rule_only(
                         "unresolved",
-                        f"{leaf.value} ({leaf.kind})",
+                        f"{leaf.value} ({leaf.kind}){self.fw.suffix(rule)}",
                         rule,
                         (leaf.chain,),
                         f"Destination is unknown: {leaf.unresolved}",
@@ -345,7 +340,7 @@ class Correlator:
     def _fqdn_destination(self, rule, leaf):
         """The firewall's view of a name can differ from the zone data, so judge both."""
         asset = self.assets[f"host:{leaf.value}"]
-        asset.sources.add(FIREWALL)
+        asset.sources.add(rule.source_key)
         asset.tags.update(leaf.tags)
         state, reason = self.fw.rule_state(rule, leaf.addresses)
         asset.add_match(fw.Match(state, reason, rule=rule, chains=(leaf.chain,)))
@@ -357,7 +352,7 @@ class Correlator:
 
     def _broad(self, rule):
         zones = ", ".join(rule.to_zones) or "any"
-        name = f"Any address in zone {zones}"
+        name = f"Any address in zone {zones}{self.fw.suffix(rule)}"
         if rule.destination.negated:
             name += f" except {', '.join(rule.destination.names)}"
         self._rule_only("broad", name, rule, tuple(leaf.chain for leaf in rule.destination.leaves), "")
@@ -365,7 +360,7 @@ class Correlator:
     def _rule_only(self, kind, name, rule, chains, detail, review=False):
         """Assets known only from a rule, without specific addresses."""
         asset = self.assets.setdefault(f"{kind}:{name}", Asset(kind, name))
-        asset.sources.add(FIREWALL)
+        asset.sources.add(rule.source_key)
         state, reason = self.fw.rule_state(rule)
         asset.add_match(fw.Match(state, reason, rule=rule, chains=chains))
         if state == fw.TRUSTED:
@@ -379,17 +374,18 @@ class Correlator:
     def _nat_destinations(self):
         """Adds individually published addresses that rules cover only through a range or 'any'."""
         for nat in self.fw.nat_rules:
-            if not nat.original or self.fw.is_broad(nat.original):
+            if not nat.original or nat.original.covers_a_whole_family():
                 continue
             if fw.worst(m.state for m in self.fw.matches(nat.original)) not in (fw.UNROUTABLE, fw.NONE):
-                self._address_asset(nat.original, {FIREWALL})
+                self._address_asset(nat.original, nat.source_key)
 
     def _device_services(self):
         for service in self.fw.services:
             where = ", ".join(service.addresses.to_strings()) or service.interface
-            asset = Asset("firewall_service", f"{service.service} '{service.name}' on {where}", service.addresses)
+            name = f"{service.service} '{service.name}' on {where}{self.fw.suffix(service)}"
+            asset = Asset("firewall_service", name, service.addresses)
             self.assets[asset.id] = asset
-            asset.sources.add(FIREWALL)
+            asset.sources.add(service.source_key)
             state, reason = self.fw.service_state(service)
             asset.add_match(fw.Match(state, reason, service=service))
             asset.path(EXPOSED_DIRECT if state == fw.EXPOSED else RESTRICTED, "direct", reason)

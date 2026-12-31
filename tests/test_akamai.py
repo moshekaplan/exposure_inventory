@@ -144,7 +144,6 @@ def test_dns_alias_delegation_and_partial_failure():
         ("www.example.org", "example.org"),
     }
     assert data.failed and any("broken.com" in w for w in data.warnings)
-    assert any("delegated" in w for w in data.warnings)
     assert "TOPSECRET" not in str(vars(data))
 
 

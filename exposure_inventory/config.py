@@ -2,9 +2,12 @@
 
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+from typing import Any
 
 import yaml
 
+from .collectors import DNS_TYPES, FIREWALL_TYPES
+from .collectors.base import path_option
 from .netset import IPSet
 
 
@@ -13,26 +16,60 @@ class ConfigError(Exception):
 
 
 @dataclass
-class FirewallConfig:
-    source: str = "file"
-    xml_path: str = ""
-    api_host: str = ""
-    api_key_env: str = "PANORAMA_API_KEY"
-    api_ca_bundle: str = ""
-    device_groups: list = field(default_factory=list)
+class FirewallSettings:
+    """Settings that every firewall type has. Those of the specific type are in `options`."""
+
+    type: str = "panorama"
+    name: str = ""
     external_zones: list = field(default_factory=lambda: ["External"])
     partner_zones: list = field(default_factory=lambda: ["Partner"])
     exclude_private_partner_sources: bool = True
     exclude_private_external_destinations: bool = True
-    ancestor_objects_take_precedence: bool = False
+    options: Any = None
+
+    @property
+    def key(self):
+        """Identifies the source in reports and in the history, so it must not change between runs."""
+        return f"firewall:{self.name}" if self.name else "firewall"
+
+    @property
+    def label(self):
+        label = FIREWALL_TYPES[self.type].label
+        return f"{label} ({self.name})" if self.name else label
+
+    @property
+    def zones(self):
+        return self.external_zones + self.partner_zones
+
+    def zone_roles(self, from_zones):
+        """Which kinds of outside zone a rule with these source zones covers."""
+        roles = (("external", self.external_zones), ("partner", self.partner_zones))
+        return [role for role, zones in roles if zones and ("any" in from_zones or set(zones) & set(from_zones))]
+
+
+@dataclass
+class DnsSourceSettings:
+    type: str = ""
+    name: str = ""
+    options: Any = None
+
+    @property
+    def key(self):
+        return f"dns:{self.name or self.type}"
+
+    @property
+    def label(self):
+        label = DNS_TYPES[self.type].label
+        return f"{label} ({self.name})" if self.name else label
 
 
 @dataclass
 class AkamaiConfig:
     enabled: bool = True
+    edge_dns: bool = True
     source: str = "api"
-    data_path: str = ""
-    edgerc_path: str = "~/.edgerc"
+    data_path: str = path_option()
+    edgerc_path: str = path_option("~/.edgerc")
     edgerc_section: str = "default"
     account_switch_key: str = ""
     zones: list = field(default_factory=list)
@@ -54,7 +91,8 @@ class OutputConfig:
 
 @dataclass
 class Config:
-    firewall: FirewallConfig
+    firewalls: list
+    dns_sources: list
     akamai: AkamaiConfig
     dns: DnsConfig
     output: OutputConfig
@@ -118,6 +156,59 @@ def _relative_to(base, value):
     return str(path if path.is_absolute() else base / path)
 
 
+def _resolve_paths(base, options):
+    for option in fields(options):
+        if option.metadata.get("path"):
+            value = getattr(options, option.name)
+            resolved = (
+                {k: _relative_to(base, str(v)) for k, v in value.items()}
+                if isinstance(value, dict)
+                else _relative_to(base, value)
+            )
+            setattr(options, option.name, resolved)
+
+
+def _typed_source(settings_class, types, where, raw, base):
+    """Splits a section into the common settings and the options of the selected source type."""
+    if not isinstance(raw, dict):
+        raise ConfigError(f"'{where}' must be a mapping")
+    common = {f.name for f in fields(settings_class)} - {"options"}
+    settings = _section(settings_class, where, {k: v for k, v in raw.items() if k in common})
+    if settings.type not in types:
+        raise ConfigError(f"'{where}.type' must be one of: {', '.join(sorted(types))}")
+    settings.options = _section(types[settings.type].options, where, {k: v for k, v in raw.items() if k not in common})
+    _resolve_paths(base, settings.options)
+    if hasattr(settings.options, "validate"):
+        try:
+            settings.options.validate()
+        except ValueError as exc:
+            raise ConfigError(f"'{where}': {exc}") from exc
+    return settings
+
+
+def _firewall(where, raw, base):
+    if not isinstance(raw, dict):
+        raise ConfigError(f"'{where}' must be a mapping")
+    raw = dict(raw)
+    zones = raw.pop("zones", None) or {}
+    if not isinstance(zones, dict) or set(zones) - {"external", "partner"}:
+        raise ConfigError(f"'{where}.zones' supports only 'external' and 'partner'")
+    for role in ("external", "partner"):
+        if role in zones:
+            raw[f"{role}_zones"] = zones[role] or []
+    settings = _typed_source(FirewallSettings, FIREWALL_TYPES, where, raw, base)
+    if not settings.zones:
+        raise ConfigError(f"Configure at least one zone under '{where}.zones'")
+    return settings
+
+
+def _require_unique(where, sources):
+    keys = [s.key for s in sources]
+    duplicates = sorted({k for k in keys if keys.count(k) > 1})
+    if duplicates:
+        raise ConfigError(f"Each entry in '{where}' needs its own 'name'")
+
+
 OVERRIDE_KEYS = {"match", "owner", "notes"}
 
 
@@ -146,25 +237,39 @@ def load_config(path):
     if not isinstance(raw, dict):
         raise ConfigError("The config file must contain a mapping")
 
-    allowed = {"firewall", "akamai", "dns", "output", "overrides_path", "trusted_public_ranges", "owned_public_ranges"}
+    allowed = {
+        "firewall",
+        "akamai",
+        "dns",
+        "dns_sources",
+        "output",
+        "overrides_path",
+        "trusted_public_ranges",
+        "owned_public_ranges",
+    }
     unknown = sorted(set(raw) - allowed)
     if unknown:
         raise ConfigError(f"Unknown top-level setting(s): {', '.join(map(str, unknown))}")
 
-    firewall_raw = raw.get("firewall") or {}
-    if not isinstance(firewall_raw, dict):
-        raise ConfigError("'firewall' must be a mapping")
-    firewall_raw = dict(firewall_raw)
-    zones = firewall_raw.pop("zones", None) or {}
-    if not isinstance(zones, dict) or set(zones) - {"external", "partner"}:
-        raise ConfigError("'firewall.zones' supports only 'external' and 'partner'")
-    for role in ("external", "partner"):
-        if role in zones:
-            firewall_raw[f"{role}_zones"] = zones[role] or []
-
     base = path.resolve().parent
+    # One firewall can be given directly; several are given as a list.
+    firewall_raw = raw.get("firewall") or {}
+    if isinstance(firewall_raw, list):
+        firewalls = [_firewall(f"firewall[{n}]", item, base) for n, item in enumerate(firewall_raw)]
+    else:
+        firewalls = [_firewall("firewall", firewall_raw, base)]
+    _require_unique("firewall", firewalls)
+    dns_raw = raw.get("dns_sources") or []
+    if not isinstance(dns_raw, list):
+        raise ConfigError("'dns_sources' must be a list")
+    dns_sources = [
+        _typed_source(DnsSourceSettings, DNS_TYPES, f"dns_sources[{n}]", item, base) for n, item in enumerate(dns_raw)
+    ]
+    _require_unique("dns_sources", dns_sources)
+
     config = Config(
-        firewall=_section(FirewallConfig, "firewall", firewall_raw),
+        firewalls=firewalls,
+        dns_sources=dns_sources,
         akamai=_section(AkamaiConfig, "akamai", raw.get("akamai")),
         dns=_section(DnsConfig, "dns", raw.get("dns")),
         output=_section(OutputConfig, "output", raw.get("output")),
@@ -172,15 +277,6 @@ def load_config(path):
         owned_public_ranges=_ranges("owned_public_ranges", raw.get("owned_public_ranges")),
     )
 
-    fw = config.firewall
-    if fw.source not in ("file", "api"):
-        raise ConfigError("'firewall.source' must be 'file' or 'api'")
-    if fw.source == "file" and not fw.xml_path:
-        raise ConfigError("'firewall.xml_path' is required when firewall.source is 'file'")
-    if fw.source == "api" and not fw.api_host:
-        raise ConfigError("'firewall.api_host' is required when firewall.source is 'api'")
-    if not fw.external_zones and not fw.partner_zones:
-        raise ConfigError("Configure at least one zone under 'firewall.zones'")
     if config.akamai.source not in ("api", "file"):
         raise ConfigError("'akamai.source' must be 'api' or 'file'")
     if config.akamai.enabled and config.akamai.source == "file" and not config.akamai.data_path:
@@ -192,10 +288,7 @@ def load_config(path):
     for name, addresses in config.dns.hosts.items():
         _ranges(f"dns.hosts.{name}", addresses)
 
-    fw.xml_path = _relative_to(base, fw.xml_path)
-    fw.api_ca_bundle = _relative_to(base, fw.api_ca_bundle)
-    config.akamai.data_path = _relative_to(base, config.akamai.data_path)
-    config.akamai.edgerc_path = _relative_to(base, config.akamai.edgerc_path)
+    _resolve_paths(base, config.akamai)
     config.output.directory = _relative_to(base, config.output.directory)
     overrides_path = raw.get("overrides_path") or ""
     if not isinstance(overrides_path, str):

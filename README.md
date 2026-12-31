@@ -4,8 +4,8 @@
 
 Maintains an inventory of internet-facing IT and OT systems by combining:
 
-- **Panorama:** security rules, NAT rules, and services on the firewall itself
-- **Akamai Edge DNS:** every hostname in your zones
+- **Firewalls:** Palo Alto Panorama: security rules, NAT rules, and services on the firewall itself
+- **DNS:** every hostname in your zones, from Akamai Edge DNS and zone files exported by other providers
 - **Akamai Property Manager:** which origin server is behind each hostname
 - **Akamai Application Security:** which hostnames are limited to your trusted range
 
@@ -29,6 +29,28 @@ The demo uses synthetic data and needs no credentials. Open `examples/demo/repor
 5. Run `exposure-inventory -c config.yaml --check-config`, then `exposure-inventory -c config.yaml -v`.
 
 To read from Panorama directly, set `source: api` and `api_host`, and put the key of a read-only administrator in the `PANORAMA_API_KEY` environment variable. TLS certificates are always verified.
+
+### Several firewalls or DNS providers
+
+Make `firewall` a list to combine several firewalls, each with its own zones. Give each a `name`; the first can stay unnamed to keep its history if you started with one.
+
+```yaml
+firewall:
+  - type: panorama
+    xml_path: hq.xml
+  - type: panorama
+    name: plant
+    xml_path: plant.xml
+    zones: {external: [Internet], partner: []}
+
+dns_sources:
+  - type: zone_file
+    files: {example.net: zones/example.net.zone}
+```
+
+A system counts as exposed if **any** firewall exposes it. If one firewall cannot be read, nothing is marked `restricted` on the word of the others.
+
+To support another firewall vendor or DNS provider, see [docs/ADDING_SOURCES.md](docs/ADDING_SOURCES.md).
 
 ## Keep it current
 
@@ -88,7 +110,7 @@ Set `overrides_path` to a file that adds owners and notes to assets:
 - External dynamic lists, built-in regions and dynamic group members registered at runtime are not in the export. Rules that depend on them are matched or sent to review, never dropped.
 - Earlier deny rules are reported. Only a single earlier rule that covers everything counts as blocking, and the asset then goes to review.
 - Akamai custom rules and Property Manager rules based on client addresses are flagged for review, not interpreted.
-- Subdomains delegated to other DNS providers are reported as warnings; their records cannot be listed.
+- Subdomains delegated to a provider that is not a configured DNS source are reported as warnings.
 - This is configuration analysis. It does not scan or connect to the systems it finds.
 
 Reports describe your attack surface. They are written with owner-only permissions; store and share them accordingly.

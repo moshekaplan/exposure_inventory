@@ -3,9 +3,9 @@
 import re
 from dataclasses import dataclass, field
 
+from ..models import evidence_id
 from ..resolver import normalize
 from .akamai_client import AkamaiError
-from .paloalto.rules import evidence_id
 
 _VARIABLE = re.compile(r"\{\{\s*(?:user\.)?([\w.]+)\s*\}\}")
 

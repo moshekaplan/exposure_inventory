@@ -17,7 +17,7 @@ EXIT_OK, EXIT_ERROR, EXIT_INCOMPLETE = 0, 2, 3
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="exposure-inventory",
-        description="Builds an evidence-backed inventory of internet-facing systems from Panorama and Akamai.",
+        description="Builds an evidence-backed inventory of internet-facing systems from firewalls, DNS and Akamai.",
         epilog="Exit codes: 0 = complete, 2 = could not run, 3 = finished, but at least one source was incomplete.",
     )
     parser.add_argument("-c", "--config", default="config.yaml", help="configuration file (default: %(default)s)")

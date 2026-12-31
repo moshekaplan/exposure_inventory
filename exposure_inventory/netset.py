@@ -88,6 +88,10 @@ class IPSet:
     def complement(self):
         return IPSet.everything() - self
 
+    def covers_a_whole_family(self):
+        """True if the set contains every IPv4 or every IPv6 address."""
+        return any(start == 0 and end == _MAX[version] for version, start, end in self.intervals)
+
     def size(self):
         return sum(end - start + 1 for _, start, end in self.intervals)
 

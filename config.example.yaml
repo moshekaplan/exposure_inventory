@@ -1,6 +1,8 @@
 # Copy to config.yaml and adjust. Relative paths are relative to this file.
 
+# For several firewalls, use a list: each entry has the same settings plus its own 'name'.
 firewall:
+  type: panorama
   source: file                      # file | api
   xml_path: running-config.xml      # Panorama running configuration (source: file)
   # api_host: panorama.example.com  # source: api
@@ -30,6 +32,7 @@ owned_public_ranges:
 
 akamai:
   enabled: true
+  edge_dns: true                    # false if your DNS is not hosted at Akamai
   source: api                       # api | file (saved responses, see examples/demo)
   edgerc_path: ~/.edgerc
   edgerc_section: default
@@ -39,6 +42,14 @@ akamai:
   # treated as "reachable through Akamai" instead of "directly exposed".
   origin_access_ranges: []
 
+# DNS zones that are not in Akamai Edge DNS.
+dns_sources: []
+# - type: zone_file                 # standard (BIND) format, as exported by most providers
+#   name: cloud                     # needed only for several sources of the same type
+#   files:
+#     example.net: zones/example.net.zone
+
+# How hostnames are resolved, not where the inventory reads DNS records from.
 dns:
   resolvers: []                     # use the same DNS servers as the firewall; empty = system
   timeout_seconds: 5.0

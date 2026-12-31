@@ -1,40 +1,10 @@
 """Zones and records from Akamai Edge DNS."""
 
-from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from ..models import DnsData, DnsRecord
 from ..resolver import normalize
 from .akamai_client import AkamaiError
-from .paloalto.rules import evidence_id
-
-HOST_TYPES = ("A", "AAAA", "CNAME", "AKAMAICDN", "AKAMAITLC")
-
-
-@dataclass
-class DnsRecord:
-    id: str
-    zone: str
-    name: str
-    type: str
-    values: list
-    ttl: int | None = None
-
-    def to_evidence(self):
-        return dict(vars(self))
-
-
-@dataclass
-class DnsData:
-    zones: list = field(default_factory=list)
-    records: list = field(default_factory=list)
-    warnings: list = field(default_factory=list)
-    failed: bool = False
-
-    def by_name(self):
-        index = {}
-        for record in self.records:
-            index.setdefault(record.name, []).append(record)
-        return index
 
 
 def collect(client, only_zones=()):
@@ -80,11 +50,5 @@ def collect(client, only_zones=()):
                 name = name[: -len(target)] + zone
             record_type = item["type"].upper()
             values = [str(v) for v in item.get("rdata", [])]
-            data.records.append(
-                DnsRecord(evidence_id("dns", zone, name, record_type), zone, name, record_type, values, item.get("ttl"))
-            )
-            if record_type == "NS" and name != zone:
-                data.warnings.append(
-                    f"Subdomain '{name}' is delegated to {', '.join(values)}; its records are not in zone '{zone}'."
-                )
+            data.records.append(DnsRecord(zone, name, record_type, values, item.get("ttl")))
     return data

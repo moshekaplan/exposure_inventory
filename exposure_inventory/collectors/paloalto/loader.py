@@ -9,8 +9,10 @@ import requests
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
+from ..base import SourceError
 
-class FirewallConfigError(Exception):
+
+class FirewallConfigError(SourceError):
     pass
 
 

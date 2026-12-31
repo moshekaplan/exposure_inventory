@@ -1,9 +1,11 @@
 import pytest
 from conftest import group_xml, panorama, rule
 
+from exposure_inventory import policy
 from exposure_inventory.collectors import paloalto
 from exposure_inventory.collectors.paloalto import loader
 from exposure_inventory.collectors.paloalto.objects import TagFilterError, evaluate_tag_filter
+from exposure_inventory.netset import IPSet
 
 
 def address(name, value, kind="ip-netmask", tag=""):
@@ -17,7 +19,12 @@ def group(name, *names):
 
 def collect(env, xml, hosts=None, **kwargs):
     e = env(xml, hosts, **kwargs)
-    return paloalto.collect(e.config, e.resolver)
+    return read(e)
+
+
+def read(e):
+    settings = e.config.firewalls[0]
+    return policy.analyze(paloalto.collect(settings.options, settings, e.resolver), settings, e.config)
 
 
 def categories(data):
@@ -217,7 +224,7 @@ def test_nat_single_range_and_bidirectional(env):
     rules = {n.name: n for n in collect(env, panorama(group_xml("DG", nat=nat))).nat_rules}
     assert set(rules) == {"one", "range", "static"}
     range_nat = rules["range"]
-    assert range_nat.translate(paloalto.objects.IPSet.parse("198.51.100.20")) == ["10.0.0.20"]
+    assert range_nat.translate(IPSet.parse("198.51.100.20")) == ["10.0.0.20"]
     assert rules["static"].original.to_strings() == ["198.51.100.50"]
     assert rules["static"].translated.to_strings() == ["10.0.0.50"]
 
@@ -274,8 +281,8 @@ def test_api_source_verifies_tls_and_keeps_key_out_of_url(env, monkeypatch):
 
     monkeypatch.setattr(loader.requests, "get", get)
     with pytest.raises(paloalto.FirewallConfigError, match="PANORAMA_API_KEY"):
-        paloalto.collect(e.config, e.resolver)
+        read(e)
     monkeypatch.setenv("PANORAMA_API_KEY", "secret-key")
-    assert categories(paloalto.collect(e.config, e.resolver)) == {"r": "exposed"}
+    assert categories(read(e)) == {"r": "exposed"}
     assert calls["verify"] is True and calls["headers"] == {"X-PAN-KEY": "secret-key"}
     assert "secret-key" not in calls["url"] + str(calls["params"])

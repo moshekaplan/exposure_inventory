@@ -9,8 +9,10 @@ from urllib.parse import urlencode
 import requests
 from akamai.edgegrid import EdgeGridAuth, EdgeRc
 
+from .base import SourceError
 
-class AkamaiError(Exception):
+
+class AkamaiError(SourceError):
     def __init__(self, message, status=None):
         super().__init__(message)
         self.status = status

@@ -10,17 +10,26 @@ from markupsafe import Markup
 HERE = Path(__file__).parent
 
 STATUS_LABELS = {
-    "exposed_direct": "Exposed directly", "exposed_via_akamai": "Exposed via Akamai",
-    "needs_review": "Needs review", "restricted": "Restricted", "no_exposure_found": "No exposure found",
+    "exposed_direct": "Exposed directly",
+    "exposed_via_akamai": "Exposed via Akamai",
+    "needs_review": "Needs review",
+    "restricted": "Restricted",
+    "no_exposure_found": "No exposure found",
 }
 KIND_LABELS = {
-    "host": "Hostname", "address": "Address", "broad": "Broad rule", "unresolved": "Unresolved object",
+    "host": "Hostname",
+    "address": "Address",
+    "broad": "Broad rule",
+    "unresolved": "Unresolved object",
     "firewall_service": "Firewall service",
 }
 CATEGORY_LABELS = {
-    "exposed": "Allows outside sources", "akamai_only": "Allows Akamai only",
-    "uncertain_source": "Source could not be determined", "trusted_only": "Trusted range only",
-    "private_only": "Private sources only", "private_partner_only": "Private partner sources only (excluded)",
+    "exposed": "Allows outside sources",
+    "akamai_only": "Allows Akamai only",
+    "uncertain_source": "Source could not be determined",
+    "trusted_only": "Trusted range only",
+    "private_only": "Private sources only",
+    "private_partner_only": "Private partner sources only (excluded)",
 }
 
 SCRIPT = """
@@ -84,8 +93,16 @@ def chain_text(chain):
 
 
 def _search_text(asset, evidence):
-    words = [asset["name"], asset["owner"], asset["notes"], *asset["addresses"], *asset["internal_systems"],
-             *asset["tags"], *asset["roles"], *asset["dns_chain"]]
+    words = [
+        asset["name"],
+        asset["owner"],
+        asset["notes"],
+        *asset["addresses"],
+        *asset["internal_systems"],
+        *asset["tags"],
+        *asset["roles"],
+        *asset["dns_chain"],
+    ]
     words += [evidence["firewall_rules"].get(r["id"], {}).get("name", "") for r in asset["evidence"]["firewall_rules"]]
     for kind, field in (("akamai_properties", "name"), ("akamai_waf", "config_name"), ("nat_rules", "name")):
         words += [evidence[kind].get(i, {}).get(field, "") for i in asset["evidence"][kind]]
@@ -93,15 +110,22 @@ def _search_text(asset, evidence):
 
 
 def render(report):
-    environment = Environment(loader=FileSystemLoader(HERE), autoescape=True, undefined=StrictUndefined,
-                              trim_blocks=True, lstrip_blocks=True)
+    environment = Environment(
+        loader=FileSystemLoader(HERE), autoescape=True, undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True
+    )
     environment.filters.update(anchor=anchor, chain=chain_text)
     digest = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
     evidence = report["evidence"]
     used = {i for a in report["assets"] for i in a["evidence"]["dns_records"]}
     return environment.get_template("template.html.j2").render(
-        report=report, evidence=evidence, status_labels=STATUS_LABELS, kind_labels=KIND_LABELS,
-        category_labels=CATEGORY_LABELS, names={a["id"]: a["name"] for a in report["assets"]},
+        report=report,
+        evidence=evidence,
+        status_labels=STATUS_LABELS,
+        kind_labels=KIND_LABELS,
+        category_labels=CATEGORY_LABELS,
+        names={a["id"]: a["name"] for a in report["assets"]},
         search={a["id"]: _search_text(a, evidence) for a in report["assets"]},
         dns_records=[r for i, r in evidence["dns_records"].items() if i in used],
-        script=Markup(SCRIPT), script_hash=digest)
+        script=Markup(SCRIPT),  # noqa: S704 - a constant without report data
+        script_hash=digest,
+    )

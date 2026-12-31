@@ -50,7 +50,8 @@ def parse(data):
         if root.find("./devices/entry/vsys") is not None:
             raise FirewallConfigError(
                 "This is a standalone firewall configuration. Export the running configuration from "
-                "Panorama instead; rules pushed by Panorama are not in a firewall's own export.")
+                "Panorama instead; rules pushed by Panorama are not in a firewall's own export."
+            )
         raise FirewallConfigError("The configuration contains no Panorama device groups")
     return root
 

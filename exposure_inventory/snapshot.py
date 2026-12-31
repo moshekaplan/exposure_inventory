@@ -37,8 +37,10 @@ def load(path):
             raise ValueError("unsupported format")
         return state
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise StateError(f"Cannot read {path}: {exc}. Restore it from a backup, or delete it to start a new "
-                         "history (first-seen dates will be lost).") from exc
+        raise StateError(
+            f"Cannot read {path}: {exc}. Restore it from a backup, or delete it to start a new "
+            "history (first-seen dates will be lost)."
+        ) from exc
 
 
 def save(path, state):
@@ -69,12 +71,15 @@ def apply(records, state, now, incomplete_sources):
         if not baseline and (old is None or reappeared):
             changes["new"].append({"id": record["id"], "status": record["status"], "reappeared": reappeared})
         elif old and not reappeared:
-            details = {f: {"before": old["record"][f], "after": record[f]}
-                       for f in TRACKED if old["record"][f] != record[f]}
+            details = {
+                f: {"before": old["record"][f], "after": record[f]} for f in TRACKED if old["record"][f] != record[f]
+            }
             before, after = _rule_ids(old["record"]), _rule_ids(record)
             if before != after:
-                details["firewall_rules"] = {"added": sorted(set(after) - set(before)),
-                                             "removed": sorted(set(before) - set(after))}
+                details["firewall_rules"] = {
+                    "added": sorted(set(after) - set(before)),
+                    "removed": sorted(set(before) - set(after)),
+                }
             if details:
                 changes["changed"].append({"id": record["id"], "details": details})
         current[record["id"]] = {"first_seen": record["first_seen"], "last_seen": now, "record": record}
@@ -90,6 +95,7 @@ def apply(records, state, now, incomplete_sources):
             current[asset_id] = old
         else:
             current[asset_id] = {**old, "removed_at": now}
-            changes["removed"].append({"id": asset_id, "status": old["record"]["status"],
-                                       "last_seen": old["last_seen"]})
+            changes["removed"].append(
+                {"id": asset_id, "status": old["record"]["status"], "last_seen": old["last_seen"]}
+            )
     return {"version": STATE_VERSION, "last_run": now, "assets": current}, changes, stale

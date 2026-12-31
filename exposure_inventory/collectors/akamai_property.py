@@ -53,8 +53,14 @@ def collect(client):
         version = item.get("productionVersion")
         if not version:
             continue
-        prop = Property(evidence_id("property", item["propertyId"], version), item["propertyId"],
-                        item.get("propertyName", ""), version, item.get("contractId", ""), item.get("groupId", ""))
+        prop = Property(
+            evidence_id("property", item["propertyId"], version),
+            item["propertyId"],
+            item.get("propertyName", ""),
+            version,
+            item.get("contractId", ""),
+            item.get("groupId", ""),
+        )
         try:
             _load(client, item, prop, includes)
         except AkamaiError as exc:
@@ -71,8 +77,9 @@ def _load(client, item, prop, includes):
     if item.get("propertyType") == "HOSTNAME_BUCKET":
         offset, size = 0, 500
         while True:
-            page = client.get(f"{base}/hostnames", network="PRODUCTION", offset=offset, limit=size,
-                              **scope).get("hostnames", {})
+            page = client.get(f"{base}/hostnames", network="PRODUCTION", offset=offset, limit=size, **scope).get(
+                "hostnames", {}
+            )
             entries = page.get("items", [])
             for host in entries:
                 if host.get("productionCnameTo"):
@@ -118,8 +125,11 @@ def _variables(rules):
 
 
 def _include_ids(rule):
-    ids = [str(b.get("options", {}).get("id", "")).removeprefix("inc_")
-           for b in rule.get("behaviors", []) if b.get("name") == "include"]
+    ids = [
+        str(b.get("options", {}).get("id", "")).removeprefix("inc_")
+        for b in rule.get("behaviors", [])
+        if b.get("name") == "include"
+    ]
     for child in rule.get("children", []):
         ids += _include_ids(child)
     return list(dict.fromkeys(i for i in ids if i))
@@ -149,14 +159,24 @@ def _walk(rule, path, prop, variables, prefix):
     criteria = rule.get("criteria", [])
     addresses = [c for c in criteria if c.get("name") == "clientIp"]
     if addresses and ("denyAccess" in behaviors or _denies(rule)):
-        prop.ip_conditions.append({
-            "rule": location,
-            "conditions": [{"operator": c.get("options", {}).get("matchOperator", ""),
-                            "values": c.get("options", {}).get("values", [])} for c in addresses]})
+        prop.ip_conditions.append(
+            {
+                "rule": location,
+                "conditions": [
+                    {
+                        "operator": c.get("options", {}).get("matchOperator", ""),
+                        "values": c.get("options", {}).get("values", []),
+                    }
+                    for c in addresses
+                ],
+            }
+        )
     for child in rule.get("children", []):
         _walk(child, path, prop, variables, prefix)
 
 
 def _denies(rule):
-    return any(any(b.get("name") == "denyAccess" for b in child.get("behaviors", [])) or _denies(child)
-               for child in rule.get("children", []))
+    return any(
+        any(b.get("name") == "denyAccess" for b in child.get("behaviors", [])) or _denies(child)
+        for child in rule.get("children", [])
+    )

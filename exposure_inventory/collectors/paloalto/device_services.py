@@ -4,14 +4,25 @@ GlobalProtect, IKE and management access are configured in Panorama templates an
 admitted by the built-in intrazone rule, so they never show up as explicit security rules.
 """
 
+import contextlib
 from dataclasses import dataclass, field
 
 from ...netset import RFC1918, IPSet
 from .rules import evidence_id
 from .scopes import members, text
 
-MANAGEMENT = ("https", "ssh", "http", "telnet", "snmp", "http-ocsp", "userid-service",
-              "userid-syslog-listener-ssl", "userid-syslog-listener-udp", "response-pages")
+MANAGEMENT = (
+    "https",
+    "ssh",
+    "http",
+    "telnet",
+    "snmp",
+    "http-ocsp",
+    "userid-service",
+    "userid-syslog-listener-ssl",
+    "userid-syslog-listener-udp",
+    "response-pages",
+)
 IGNORED_MANAGEMENT = ("response-pages", "http-ocsp")
 
 
@@ -30,9 +41,17 @@ class DeviceService:
     permitted_text: list = field(default_factory=lambda: ["any"])
 
     def to_evidence(self):
-        return {"id": self.id, "service": self.service, "name": self.name, "template": self.template,
-                "xpath": self.xpath, "interface": self.interface, "zone": self.zone,
-                "addresses": self.address_text, "permitted_sources": self.permitted_text}
+        return {
+            "id": self.id,
+            "service": self.service,
+            "name": self.name,
+            "template": self.template,
+            "xpath": self.xpath,
+            "interface": self.interface,
+            "zone": self.zone,
+            "addresses": self.address_text,
+            "permitted_sources": self.permitted_text,
+        }
 
 
 def _units(root):
@@ -96,7 +115,8 @@ def private_paths(root, zones):
                 checked.add(zone)
                 if address.issubset(RFC1918):
                     paths.setdefault(zone, []).append(
-                        f"has the private address {value} on {interface}, so NAT may happen upstream")
+                        f"has the private address {value} on {interface}, so NAT may happen upstream"
+                    )
     return {z: list(dict.fromkeys(r)) for z, r in paths.items()}, set(zones) - checked
 
 
@@ -133,11 +153,9 @@ def _collect_unit(unit, zones, warnings):
         for value in values:
             actual = variables.get(value, value)
             shown.append(value if actual == value else f"{value} = {actual}")
-            try:
+            with contextlib.suppress(ValueError):
                 # An interface address such as 198.51.100.1/24 means one host, not the subnet.
                 parsed = parsed | IPSet.parse(actual.split("/")[0])
-            except ValueError:
-                pass
         return parsed, shown
 
     def interface_addresses(name):
@@ -150,11 +168,22 @@ def _collect_unit(unit, zones, warnings):
     def build(key, service, name, xpath, interface, explicit=(), **extra):
         parsed, shown = addresses(list(explicit) or interface_addresses(interface))
         if not parsed:
-            warnings.append(f"{service} '{name}' on {interface} ({key[1]}): address is dynamic or not in the "
-                            "template, so it cannot be matched to DNS records.")
-        return DeviceService(evidence_id("device", key[1], service, name, interface), service, name, key[1],
-                             f"/config/devices/entry/{key[0]}/entry[@name='{key[1]}']/config/devices/entry/{xpath}",
-                             interface, zone_of[interface], parsed, shown, **extra)
+            warnings.append(
+                f"{service} '{name}' on {interface} ({key[1]}): address is dynamic or not in the "
+                "template, so it cannot be matched to DNS records."
+            )
+        return DeviceService(
+            evidence_id("device", key[1], service, name, interface),
+            service,
+            name,
+            key[1],
+            f"/config/devices/entry/{key[0]}/entry[@name='{key[1]}']/config/devices/entry/{xpath}",
+            interface,
+            zone_of[interface],
+            parsed,
+            shown,
+            **extra,
+        )
 
     for key, entry in unit:
         for device in entry.findall("./config/devices/entry"):
@@ -162,16 +191,28 @@ def _collect_unit(unit, zones, warnings):
             for kind, label in (("portal", "GlobalProtect portal"), ("gateway", "GlobalProtect gateway")):
                 tag = f"global-protect-{kind}"
                 for item in device.findall(f"./vsys/entry/global-protect/{tag}/entry"):
-                    locations.append((label, item, f"vsys/entry/global-protect/{tag}/entry[@name='{item.get('name')}']"))
+                    locations.append(
+                        (label, item, f"vsys/entry/global-protect/{tag}/entry[@name='{item.get('name')}']")
+                    )
             for item in device.findall("./network/ike/gateway/entry"):
                 if text(item, "disabled") != "yes":
-                    locations.append(("IPsec VPN (IKE)", item, f"network/ike/gateway/entry[@name='{item.get('name')}']"))
+                    locations.append(
+                        ("IPsec VPN (IKE)", item, f"network/ike/gateway/entry[@name='{item.get('name')}']")
+                    )
             for label, item, xpath in locations:
                 local = item.find(".//local-address")
                 interface = "" if local is None else text(local, "interface")
                 if zone_of.get(interface) in zones:
-                    explicit = [v for v in (text(local, "ip/ipv4"), text(local, "ip/ipv6"),
-                                            text(local, "ip"), text(local, "floating-ip/ipv4")) if v]
+                    explicit = [
+                        v
+                        for v in (
+                            text(local, "ip/ipv4"),
+                            text(local, "ip/ipv6"),
+                            text(local, "ip"),
+                            text(local, "floating-ip/ipv4"),
+                        )
+                        if v
+                    ]
                     yield build(key, label, item.get("name"), xpath, interface, explicit)
 
     for interface, element in interfaces.items():
@@ -191,9 +232,19 @@ def _collect_unit(unit, zones, warnings):
                 except ValueError:
                     complete = False
             extra = {"permitted": allowed if complete else IPSet.everything(), "permitted_text": permitted}
-        key = next(k for k, e in unit if any(
-            p is profile for p in e.findall(
-                "./config/devices/entry/network/profiles/interface-management-profile/entry")))
-        yield build(key, f"Firewall management ({', '.join(enabled)})", profile.get("name"),
-                    f"network/profiles/interface-management-profile/entry[@name='{profile.get('name')}']",
-                    interface, **extra)
+        key = next(
+            k
+            for k, e in unit
+            if any(
+                p is profile
+                for p in e.findall("./config/devices/entry/network/profiles/interface-management-profile/entry")
+            )
+        )
+        yield build(
+            key,
+            f"Firewall management ({', '.join(enabled)})",
+            profile.get("name"),
+            f"network/profiles/interface-management-profile/entry[@name='{profile.get('name')}']",
+            interface,
+            **extra,
+        )

@@ -39,11 +39,21 @@ def test_demo_statuses(demo):
     assert cli.main(["-c", str(demo / "config.yaml")]) == 0
     status = {i: a["status"] for i, a in by_id(demo_report(demo)).items()}
     assert {h.split(":")[1].split(".")[0]: s for h, s in status.items() if h.startswith("host:")} == {
-        "www": "exposed_via_akamai", "origin-www": "exposed_via_akamai",
-        "intranet": "restricted", "origin-intranet": "restricted",
-        "portal": "exposed_direct", "origin-portal": "exposed_direct",  # WAF restricted, but the origin is open
-        "vpn": "exposed_direct", "scada": "exposed_direct", "ftp": "exposed_direct", "shop": "exposed_direct",
-        "admin": "restricted", "old": "needs_review", "unused": "no_exposure_found", "internal": "no_exposure_found"}
+        "www": "exposed_via_akamai",
+        "origin-www": "exposed_via_akamai",
+        "intranet": "restricted",
+        "origin-intranet": "restricted",
+        "portal": "exposed_direct",
+        "origin-portal": "exposed_direct",  # WAF restricted, but the origin is open
+        "vpn": "exposed_direct",
+        "scada": "exposed_direct",
+        "ftp": "exposed_direct",
+        "shop": "exposed_direct",
+        "admin": "restricted",
+        "old": "needs_review",
+        "unused": "no_exposure_found",
+        "internal": "no_exposure_found",
+    }
 
 
 def test_demo_is_traceable_in_both_directions(demo):
@@ -85,8 +95,11 @@ def test_history_across_runs(demo):
     assert demo_report(demo)["changes"]["baseline"]
     xml = demo / "panorama.xml"
     text = xml.read_text()
-    xml.write_text(text.replace("<source><member>office</member></source>", "<source><member>any</member></source>")
-                   .replace("<destination><member>published-hosts</member>", "<destination><member>198.51.100.60</member>"))
+    xml.write_text(
+        text.replace("<source><member>office</member></source>", "<source><member>any</member></source>").replace(
+            "<destination><member>published-hosts</member>", "<destination><member>198.51.100.60</member>"
+        )
+    )
     cli.main(config)
     changes = demo_report(demo)["changes"]
     assert [c["id"] for c in changes["new"]] == ["address:198.51.100.60"]
@@ -95,7 +108,9 @@ def test_history_across_runs(demo):
     assert changed["host:admin.example.com"]["status"] == {"before": "restricted", "after": "exposed_direct"}
     xml.write_text(text)
     cli.main(config)
-    assert {"id": "address:198.51.100.50", "status": "exposed_direct", "reappeared": True} in demo_report(demo)["changes"]["new"]
+    assert {"id": "address:198.51.100.50", "status": "exposed_direct", "reappeared": True} in demo_report(demo)[
+        "changes"
+    ]["new"]
 
 
 def test_failed_source_keeps_assets_as_stale(demo, capsys):
@@ -142,10 +157,10 @@ KEEP_PRIVATE = "  exclude_private_external_destinations: false"
 
 
 def template(interface="ethernet1/1", body='<ip><entry name="198.51.100.1/24"/></ip>', zone="layer3"):
-    return (f"""<template><entry name="T"><config><devices><entry name="localhost.localdomain">
+    return f"""<template><entry name="T"><config><devices><entry name="localhost.localdomain">
       <network><interface><ethernet><entry name="ethernet1/1"><layer3>{body}</layer3></entry></ethernet></interface></network>
       <vsys><entry name="vsys1"><zone><entry name="External"><network><{zone}><member>{interface}</member></{zone}></network>
-      </entry></zone></entry></vsys></entry></devices></config></entry></template>""")
+      </entry></zone></entry></vsys></entry></devices></config></entry></template>"""
 
 
 def finished(e):
@@ -172,12 +187,15 @@ def test_private_destination_setting_can_be_turned_off(env):
     assert report["summary"]["excluded_private_destination_rules"] == []
 
 
-@pytest.mark.parametrize("arguments,reason", [
-    ({"interface": "tunnel.5"}, "tunnel interface tunnel.5"),
-    ({"body": '<ip><entry name="10.9.0.4/24"/></ip>'}, "private address 10.9.0.4/24"),
-    ({"body": "<dhcp-client/>"}, "dynamic address"),
-    ({"zone": "virtual-wire"}, "virtual wire"),
-])
+@pytest.mark.parametrize(
+    "arguments,reason",
+    [
+        ({"interface": "tunnel.5"}, "tunnel interface tunnel.5"),
+        ({"body": '<ip><entry name="10.9.0.4/24"/></ip>'}, "private address 10.9.0.4/24"),
+        ({"body": "<dhcp-client/>"}, "dynamic address"),
+        ({"zone": "virtual-wire"}, "virtual wire"),
+    ],
+)
 def test_private_destination_is_kept_if_there_is_another_way_in(env, arguments, reason):
     _, assets = run(env(panorama(group_xml("DG", rule("r", destination="10.0.0.10")), templates=template(**arguments))))
     asset = assets["address:10.0.0.10"]
@@ -193,7 +211,9 @@ def test_missing_template_data_is_reported_when_something_is_excluded(env):
 
 @pytest.mark.parametrize("zone,explained", [("Partner", False), ("any", True), (["External", "Partner"], True)])
 def test_private_destination_from_partner_zone_stays_exposed(env, zone, explained):
-    _, assets = run(env(panorama(group_xml("DG", rule("r", destination="10.0.0.10", from_zone=zone)), templates=template())))
+    _, assets = run(
+        env(panorama(group_xml("DG", rule("r", destination="10.0.0.10", from_zone=zone)), templates=template()))
+    )
     asset = assets["address:10.0.0.10"]
     assert asset["status"] == "exposed_direct"
     assert ("through the partner zone rather than from the internet" in asset["reasons"][0]) is explained
@@ -211,7 +231,9 @@ def test_fqdn_destination_with_a_private_address_is_excluded(env):
     xml = panorama(group_xml("DG", rule("r", destination="f")), shared, templates=template())
     assert run(env(xml, {"app.example.com": ["10.0.0.10"]}))[1] == {}
     assert set(run(env(xml, {"app.example.com": ["10.0.0.10", "198.51.100.10"]}))[1]) == {
-        "host:app.example.com", "address:198.51.100.10"}
+        "host:app.example.com",
+        "address:198.51.100.10",
+    }
 
 
 def test_public_nat_address_is_unaffected(env):
@@ -254,10 +276,10 @@ def test_akamai_only_rule_without_known_hostname_needs_review(env):
 
 
 def test_html_escapes_untrusted_names(env):
-    evil = "&lt;script&gt;alert(1)&lt;/script&gt;\" onmouseover=&quot;x"
+    evil = '&lt;script&gt;alert(1)&lt;/script&gt;" onmouseover=&quot;x'
     e = env(panorama(group_xml("DG", rule(evil.replace('"', "&quot;")))))
     report = pipeline.run(e.config, NOW, resolver=e.resolver)
-    state, changes, stale = snapshot.apply(report["assets"], snapshot.load(e.path / "none"), NOW, set())
+    _, changes, stale = snapshot.apply(report["assets"], snapshot.load(e.path / "none"), NOW, set())
     html = html_report.render(pipeline.finish(report, changes, stale))
     assert "<script>alert" not in html and "&lt;script&gt;alert" in html
     assert html.count("<script>") == 1 and "http://" not in html and "https://" not in html
@@ -273,16 +295,19 @@ def test_reports_are_private_and_state_is_protected(demo, capsys):
     assert "state.json" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("text,message", [
-    ("firewall: {xml_path: x, xml_pth: y}", "Unknown setting"),
-    ("firewal: {}", "Unknown top-level"),
-    ("firewall: {}", "xml_path"),
-    ("firewall: {xml_path: x}\ntrusted_public_ranges: [0.0.0.0/0]", "whole internet"),
-    ("firewall: {xml_path: x}\ntrusted_public_ranges: [nope]", "invalid range"),
-    ("firewall: {xml_path: x, exclude_private_partner_sources: 'no'}", "must be a bool"),
-    ("firewall: {xml_path: x, zones: {dmz: [a]}}", "zones"),
-    ("firewall: {xml_path: x}\noutput: {formats: [pdf]}", "formats"),
-])
+@pytest.mark.parametrize(
+    "text,message",
+    [
+        ("firewall: {xml_path: x, xml_pth: y}", "Unknown setting"),
+        ("firewal: {}", "Unknown top-level"),
+        ("firewall: {}", "xml_path"),
+        ("firewall: {xml_path: x}\ntrusted_public_ranges: [0.0.0.0/0]", "whole internet"),
+        ("firewall: {xml_path: x}\ntrusted_public_ranges: [nope]", "invalid range"),
+        ("firewall: {xml_path: x, exclude_private_partner_sources: 'no'}", "must be a bool"),
+        ("firewall: {xml_path: x, zones: {dmz: [a]}}", "zones"),
+        ("firewall: {xml_path: x}\noutput: {formats: [pdf]}", "formats"),
+    ],
+)
 def test_config_errors(tmp_path, text, message):
     (tmp_path / "c.yaml").write_text(text)
     with pytest.raises(ConfigError, match=message):
@@ -301,6 +326,7 @@ def test_ipset_arithmetic():
 
 def test_interval_index_matches_brute_force():
     import random
+
     random.seed(1)
     sets = [IPSet([(4, s, s + random.choice([0, 5, 500]))]) for s in (random.randrange(5000) for _ in range(300))]
     index = IntervalIndex([(s, n) for n, s in enumerate(sets)])

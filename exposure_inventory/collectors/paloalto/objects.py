@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass, replace
+from typing import ClassVar
 
 from ...netset import IPSet
 from .scopes import ADDRESS_TYPES, SERVICE_TYPES, members, text
@@ -16,6 +17,7 @@ class Leaf:
     `unresolved` explains why the addresses are unknown or incomplete.
     `external` marks sources known to be public even though their addresses are not listed.
     """
+
     kind: str
     value: str
     addresses: IPSet = EMPTY
@@ -80,7 +82,7 @@ def evaluate_tag_filter(expression, tags):
         if index >= len(tokens):
             raise TagFilterError(f"Incomplete tag filter: {expression}")
         token = tokens[index]
-        if token == "(":
+        if token == "(":  # noqa: S105
             value, index = parse_or(index + 1)
             if index >= len(tokens) or tokens[index] != ")":
                 raise TagFilterError(f"Unbalanced parentheses in tag filter: {expression}")
@@ -133,8 +135,14 @@ class AddressExpander:
             return self._region(origin, name, entry)
         list_type = next((child.tag for child in entry.findall("./type/*")), "")
         # URL and domain lists cannot be used as addresses, but an unexpected type is still unknown.
-        return (Leaf("external-list", name, chain=(_freeze(step("external-list", name, origin, list_type)),),
-                     unresolved="External dynamic list contents are not in the configuration"),)
+        return (
+            Leaf(
+                "external-list",
+                name,
+                chain=(_freeze(step("external-list", name, origin, list_type)),),
+                unresolved="External dynamic list contents are not in the configuration",
+            ),
+        )
 
     def _literal(self, name):
         try:
@@ -142,10 +150,19 @@ class AddressExpander:
         except ValueError:
             pass
         if re.fullmatch(r"[A-Z0-9]{2}", name):
-            return Leaf("region", name, chain=(_freeze(step("predefined-region", name)),), external=True,
-                        unresolved="Addresses of predefined regions are not in the configuration")
-        return Leaf("unknown", name, chain=(_freeze(step("unknown", name)),),
-                    unresolved="Object is not defined in the configuration (it may be a built-in list)")
+            return Leaf(
+                "region",
+                name,
+                chain=(_freeze(step("predefined-region", name)),),
+                external=True,
+                unresolved="Addresses of predefined regions are not in the configuration",
+            )
+        return Leaf(
+            "unknown",
+            name,
+            chain=(_freeze(step("unknown", name)),),
+            unresolved="Object is not defined in the configuration (it may be a built-in list)",
+        )
 
     def _address(self, scope, name, entry):
         tags = tuple(members(entry, "tag"))
@@ -163,13 +180,28 @@ class AddressExpander:
             detail = ", ".join(result.addresses) or result.detail or result.status
             chain = (
                 _freeze(step("address", name, scope, fqdn)),
-                _freeze(step("fqdn", result.name, detail=f"{detail} (via {result.resolver or 'DNS'} at {result.resolved_at})")),
+                _freeze(
+                    step(
+                        "fqdn", result.name, detail=f"{detail} (via {result.resolver or 'DNS'} at {result.resolved_at})"
+                    )
+                ),
             )
-            return Leaf("fqdn", result.name, IPSet.parse(*result.addresses), chain, tags=tags,
-                        unresolved="" if result.status == "ok" else f"DNS lookup: {result.detail or result.status}")
+            return Leaf(
+                "fqdn",
+                result.name,
+                IPSet.parse(*result.addresses),
+                chain,
+                tags=tags,
+                unresolved="" if result.status == "ok" else f"DNS lookup: {result.detail or result.status}",
+            )
         wildcard = text(entry, "ip-wildcard")
-        return Leaf("ip-wildcard", wildcard or name, chain=(_freeze(step("address", name, scope, wildcard)),),
-                    tags=tags, unresolved="Wildcard masks are not expanded" if wildcard else "Unsupported address type")
+        return Leaf(
+            "ip-wildcard",
+            wildcard or name,
+            chain=(_freeze(step("address", name, scope, wildcard)),),
+            tags=tags,
+            unresolved="Wildcard masks are not expanded" if wildcard else "Unsupported address type",
+        )
 
     def _region(self, scope, name, entry):
         head = _freeze(step("region", name, scope))
@@ -201,12 +233,16 @@ class AddressExpander:
             if not leaves:
                 leaves.append(Leaf("address-group", name, unresolved="Address group is empty"))
         tags = tuple(members(entry, "tag"))
-        return tuple(replace(leaf, chain=(head,) + leaf.chain, tags=tuple(dict.fromkeys(leaf.tags + tags)))
-                     for leaf in leaves)
+        return tuple(
+            replace(leaf, chain=(head,) + leaf.chain, tags=tuple(dict.fromkeys(leaf.tags + tags))) for leaf in leaves
+        )
 
 
 class ServiceExpander:
-    BUILT_IN = {"service-http": [("tcp", 80, 80), ("tcp", 8080, 8080)], "service-https": [("tcp", 443, 443)]}
+    BUILT_IN: ClassVar = {
+        "service-http": [("tcp", 80, 80), ("tcp", 8080, 8080)],
+        "service-https": [("tcp", 443, 443)],
+    }
 
     def __init__(self, scopes):
         self._scopes = scopes

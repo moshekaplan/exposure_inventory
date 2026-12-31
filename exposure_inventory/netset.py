@@ -79,9 +79,7 @@ class IPSet:
 
     def overlaps(self, other):
         return any(
-            v1 == v2 and s1 <= e2 and s2 <= e1
-            for v1, s1, e1 in self.intervals
-            for v2, s2, e2 in other.intervals
+            v1 == v2 and s1 <= e2 and s2 <= e1 for v1, s1, e1 in self.intervals for v2, s2, e2 in other.intervals
         )
 
     def issubset(self, other):
@@ -156,6 +154,13 @@ RFC1918 = IPSet.parse("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 
 # Space that cannot be reached from the internet, whatever a rule or DNS record says.
 NOT_INTERNET_ROUTABLE = RFC1918 | IPSet.parse(
-    "0.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/3",
-    "::/127", "fc00::/7", "fe80::/10", "ff00::/8",
+    "0.0.0.0/8",
+    "100.64.0.0/10",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "224.0.0.0/3",
+    "::/127",
+    "fc00::/7",
+    "fe80::/10",
+    "ff00::/8",
 )

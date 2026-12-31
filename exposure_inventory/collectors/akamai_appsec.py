@@ -34,6 +34,7 @@ class NetworkList:
 @dataclass
 class HostProtection:
     """The verdict of one security configuration for one hostname."""
+
     id: str
     hostname: str
     config_id: int
@@ -104,9 +105,19 @@ class _Collector:
         return self.data
 
     def _add(self, summary, host, state, reasons, targets, lists):
-        self.data.protections.append(HostProtection(
-            evidence_id("waf", summary["id"], summary["version"], host), host, summary["id"], summary["name"],
-            summary["version"], state, list(dict.fromkeys(reasons)), targets, sorted(set(lists))))
+        self.data.protections.append(
+            HostProtection(
+                evidence_id("waf", summary["id"], summary["version"], host),
+                host,
+                summary["id"],
+                summary["name"],
+                summary["version"],
+                state,
+                list(dict.fromkeys(reasons)),
+                targets,
+                sorted(set(lists)),
+            )
+        )
 
     def _protect(self, summary, host, match_targets, policies):
         applicable, reasons, lists = [], [], []
@@ -116,15 +127,24 @@ class _Collector:
                 continue
             policy_id = (target.get("securityPolicy") or {}).get("policyId", "")
             verdict = self._target(target, policies.get(policy_id))
-            applicable.append({
-                "match_target": target.get("id"), "policy_id": policy_id, "policy": verdict["name"],
-                "mode": verdict["mode"], "paths": target.get("filePaths") or ["/*"],
-                "covers_all_requests": self._covers_everything(target), "state": verdict["state"],
-                "reasons": verdict["reasons"]})
+            applicable.append(
+                {
+                    "match_target": target.get("id"),
+                    "policy_id": policy_id,
+                    "policy": verdict["name"],
+                    "mode": verdict["mode"],
+                    "paths": target.get("filePaths") or ["/*"],
+                    "covers_all_requests": self._covers_everything(target),
+                    "state": verdict["state"],
+                    "reasons": verdict["reasons"],
+                }
+            )
             reasons += verdict["reasons"]
             lists += verdict["lists"]
         if not applicable:
-            return self._add(summary, host, OPEN, ["No match target applies a security policy to this hostname"], [], [])
+            return self._add(
+                summary, host, OPEN, ["No match target applies a security policy to this hostname"], [], []
+            )
 
         states = {t["state"] for t in applicable}
         if states == {RESTRICTED}:
@@ -145,18 +165,25 @@ class _Collector:
     @staticmethod
     def _covers_everything(target):
         paths = target.get("filePaths") or []
-        return (not target.get("fileExtensions") and not target.get("isNegativePathMatch")
-                and (not paths or "/*" in paths))
+        return (
+            not target.get("fileExtensions") and not target.get("isNegativePathMatch") and (not paths or "/*" in paths)
+        )
 
     def _open_api_targets(self, match_targets, policies):
         return any(
             self._target(t, policies.get((t.get("securityPolicy") or {}).get("policyId")))["state"] != RESTRICTED
-            for t in match_targets.get("apiTargets") or [])
+            for t in match_targets.get("apiTargets") or []
+        )
 
     def _target(self, target, policy):
         if policy is None:
-            return {"name": "", "mode": "", "state": REVIEW, "lists": [],
-                    "reasons": ["The match target refers to an unknown security policy"]}
+            return {
+                "name": "",
+                "mode": "",
+                "state": REVIEW,
+                "lists": [],
+                "reasons": ["The match target refers to an unknown security policy"],
+            }
         verdict = {**policy, "reasons": list(policy["reasons"]), "lists": list(policy["lists"])}
         controls = target.get("effectiveSecurityControls") or {}
         if controls.get("applyNetworkLayerControls") is False and verdict["state"] != OPEN:
@@ -185,9 +212,10 @@ class _Collector:
             # The export omits ASN exceptions and the block action, so read the policy itself.
             detail = self._client.get(
                 f"/appsec/v1/configs/{summary['id']}/versions/{summary['version']}"
-                f"/security-policies/{policy['id']}/ip-geo-firewall")
-            exported = ((firewall.get("ipControls") or {}).get("allowedIPNetworkLists") or {})
-            allowed = ((detail.get("ipControls") or {}).get("allowedIPNetworkLists") or {})
+                f"/security-policies/{policy['id']}/ip-geo-firewall"
+            )
+            exported = (firewall.get("ipControls") or {}).get("allowedIPNetworkLists") or {}
+            allowed = (detail.get("ipControls") or {}).get("allowedIPNetworkLists") or {}
             ids = list(dict.fromkeys((allowed.get("networkList") or []) + (exported.get("networkList") or [])))
             state, list_reasons, result["lists"] = self._check_lists(ids, "allow list")
             reasons += list_reasons
@@ -211,14 +239,18 @@ class _Collector:
 
     @staticmethod
     def _custom_ip_rules(policy, export):
-        denied = {a.get("id") for a in policy.get("customRuleActions") or []
-                  if str(a.get("action", "")).startswith("deny")}
+        denied = {
+            a.get("id") for a in policy.get("customRuleActions") or [] if str(a.get("action", "")).startswith("deny")
+        }
         return any(
-            rule.get("id") in denied and any(
+            rule.get("id") in denied
+            and any(
                 str(c.get("type", "")).lower().startswith(("ip", "clientip", "networklist"))
                 and c.get("positiveMatch") is False
-                for c in rule.get("conditions") or [])
-            for rule in export.get("customRules") or [])
+                for c in rule.get("conditions") or []
+            )
+            for rule in export.get("customRules") or []
+        )
 
     def _outside(self, elements):
         outside = []
@@ -241,12 +273,15 @@ class _Collector:
                 reasons.append(f"The {label} could not be read")
             elif item.outside_trusted:
                 current = OPEN
-                reasons.append(f"The {label} includes addresses outside the trusted range: "
-                               f"{', '.join(item.outside_trusted[:5])}")
+                reasons.append(
+                    f"The {label} includes addresses outside the trusted range: {', '.join(item.outside_trusted[:5])}"
+                )
             elif item.production_status != "ACTIVE":
                 current = REVIEW
-                reasons.append(f"The {label} differs from what is active in production "
-                               f"(status: {item.production_status or 'unknown'})")
+                reasons.append(
+                    f"The {label} differs from what is active in production "
+                    f"(status: {item.production_status or 'unknown'})"
+                )
             else:
                 current = RESTRICTED
             state = max(state, current, key=SEVERITY.get)
@@ -256,8 +291,9 @@ class _Collector:
         if list_id not in self.data.network_lists:
             item = NetworkList(evidence_id("netlist", list_id), list_id)
             try:
-                raw = self._client.get(f"/network-list/v2/network-lists/{list_id}",
-                                       includeElements="true", extended="true")
+                raw = self._client.get(
+                    f"/network-list/v2/network-lists/{list_id}", includeElements="true", extended="true"
+                )
                 item.name, item.type = raw.get("name", ""), raw.get("type", "")
                 item.version = raw.get("syncPoint")
                 item.production_status = raw.get("productionActivationStatus", "")

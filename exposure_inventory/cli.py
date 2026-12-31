@@ -18,7 +18,8 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="exposure-inventory",
         description="Builds an evidence-backed inventory of internet-facing systems from Panorama and Akamai.",
-        epilog="Exit codes: 0 = complete, 2 = could not run, 3 = finished, but at least one source was incomplete.")
+        epilog="Exit codes: 0 = complete, 2 = could not run, 3 = finished, but at least one source was incomplete.",
+    )
     parser.add_argument("-c", "--config", default="config.yaml", help="configuration file (default: %(default)s)")
     parser.add_argument("--check-config", action="store_true", help="validate the configuration file and exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="show progress")
@@ -28,8 +29,9 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
-                        format="%(levelname)s: %(message)s", stream=sys.stderr)
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s: %(message)s", stream=sys.stderr
+    )
     # The EdgeGrid and HTTP libraries can log signed request details at lower levels.
     for name in ("akamai", "urllib3"):
         logging.getLogger(name).setLevel(logging.WARNING)
@@ -60,8 +62,10 @@ def execute(config, **overrides):
     pipeline.finish(report, changes, stale)
 
     stamp = started.strftime("%Y%m%dT%H%M%SZ")
-    rendered = {kind: json.dumps(report, indent=2) if kind == "json" else html_report.render(report)
-                for kind in config.output.formats}
+    rendered = {
+        kind: json.dumps(report, indent=2) if kind == "json" else html_report.render(report)
+        for kind in config.output.formats
+    }
     written = []
     for kind, content in rendered.items():
         for name in (f"inventory-{stamp}.{kind}", f"inventory-latest.{kind}"):
@@ -75,10 +79,14 @@ def execute(config, **overrides):
     for status, count in summary["by_status"].items():
         print(f"  {status:20} {count}")
     if not changes["baseline"]:
-        print(f"Changes: {len(changes['new'])} new, {len(changes['changed'])} changed, {len(changes['removed'])} removed")
+        print(
+            f"Changes: {len(changes['new'])} new, {len(changes['changed'])} changed, {len(changes['removed'])} removed"
+        )
     for name in sorted(incomplete):
         source = report["sources"][name]
-        print(f"Incomplete: {source['label']} ({source['status']}){': ' + source['error'] if 'error' in source else ''}")
+        print(
+            f"Incomplete: {source['label']} ({source['status']}){': ' + source['error'] if 'error' in source else ''}"
+        )
     for path in written:
         print(f"Wrote {path}")
     failed = [n for n in incomplete if report["sources"][n]["status"] != "disabled"]

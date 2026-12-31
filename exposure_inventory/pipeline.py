@@ -7,8 +7,7 @@ from . import __version__
 from .collectors import akamai_appsec, akamai_dns, akamai_property, paloalto
 from .collectors.akamai_client import AkamaiError, create_client
 from .collectors.paloalto import rules as fwrules
-from .correlate import (APPSEC, DNS, FIREWALL, NEEDS_REVIEW, PROPERTY, RESTRICTED, STATUS_PRIORITY, Correlator,
-                        to_record)
+from .correlate import APPSEC, DNS, FIREWALL, NEEDS_REVIEW, PROPERTY, RESTRICTED, STATUS_PRIORITY, Correlator, to_record
 from .resolver import Resolver
 
 log = logging.getLogger(__name__)
@@ -28,11 +27,18 @@ def _collect(name, label, sources, function, empty, client_origin=None):
         return empty
     except (KeyError, TypeError, AttributeError) as exc:
         log.exception("%s: unexpected data", label)
-        sources[name] = {"label": label, "status": "failed", "warnings": [],
-                         "error": f"Unexpected data ({type(exc).__name__}: {exc})"}
+        sources[name] = {
+            "label": label,
+            "status": "failed",
+            "warnings": [],
+            "error": f"Unexpected data ({type(exc).__name__}: {exc})",
+        }
         return empty
-    sources[name] = {"label": label, "status": "partial" if getattr(data, "failed", False) else "ok",
-                     "warnings": data.warnings}
+    sources[name] = {
+        "label": label,
+        "status": "partial" if getattr(data, "failed", False) else "ok",
+        "warnings": data.warnings,
+    }
     if client_origin:
         sources[name]["origin"] = client_origin
     for warning in data.warnings:
@@ -44,8 +50,9 @@ def run(config, now, client=None, resolver=None):
     resolver = resolver or Resolver(config.dns.resolvers, config.dns.timeout_seconds, config.dns.hosts)
     sources = {}
 
-    firewall = _collect(FIREWALL, "Panorama configuration", sources,
-                        lambda: paloalto.collect(config, resolver), paloalto.FirewallData())
+    firewall = _collect(
+        FIREWALL, "Panorama configuration", sources, lambda: paloalto.collect(config, resolver), paloalto.FirewallData()
+    )
     sources[FIREWALL].update(firewall.source)
 
     dns, properties, appsec = akamai_dns.DnsData(), akamai_property.PropertyData(), akamai_appsec.AppSecData()
@@ -61,7 +68,9 @@ def run(config, now, client=None, resolver=None):
             origin = getattr(client, "origin", "")
             dns = _collect(*akamai[0], sources, lambda: akamai_dns.collect(client, config.akamai.zones), dns, origin)
             properties = _collect(*akamai[1], sources, lambda: akamai_property.collect(client), properties, origin)
-            appsec = _collect(*akamai[2], sources, lambda: akamai_appsec.collect(client, config.trusted), appsec, origin)
+            appsec = _collect(
+                *akamai[2], sources, lambda: akamai_appsec.collect(client, config.trusted), appsec, origin
+            )
             sources[DNS]["zones"] = dns.zones
             sources[APPSEC]["configurations"] = appsec.configurations
     else:
@@ -94,15 +103,20 @@ def run(config, now, client=None, resolver=None):
         any_excluded = any_excluded or bool(excluded)
     if any_excluded:
         for zone in sorted(firewall.unchecked_zones):
-            message = (f"Private destinations of rules from zone '{zone}' were excluded, but the templates do not show "
-                       "the zone's interface addresses, so tunnels or upstream NAT could not be ruled out.")
+            message = (
+                f"Private destinations of rules from zone '{zone}' were excluded, but the templates do not show "
+                "the zone's interface addresses, so tunnels or upstream NAT could not be ruled out."
+            )
             log.warning("Panorama configuration: %s", message)
             sources[FIREWALL]["warnings"].append(message)
     return {
-        "schema_version": SCHEMA_VERSION, "tool_version": __version__, "generated_at": now,
+        "schema_version": SCHEMA_VERSION,
+        "tool_version": __version__,
+        "generated_at": now,
         "complete": all(available.values()),
         "settings": {
-            "external_zones": config.firewall.external_zones, "partner_zones": config.firewall.partner_zones,
+            "external_zones": config.firewall.external_zones,
+            "partner_zones": config.firewall.partner_zones,
             "exclude_private_partner_sources": config.firewall.exclude_private_partner_sources,
             "exclude_private_external_destinations": config.firewall.exclude_private_external_destinations,
             "ancestor_objects_take_precedence": config.firewall.ancestor_objects_take_precedence,
@@ -110,7 +124,9 @@ def run(config, now, client=None, resolver=None):
             "owned_public_ranges": config.owned_public_ranges,
             "akamai_origin_access_ranges": config.akamai.origin_access_ranges,
         },
-        "sources": sources, "assets": records, "evidence": evidence,
+        "sources": sources,
+        "assets": records,
+        "evidence": evidence,
     }
 
 
@@ -121,7 +137,7 @@ def finish(report, changes, stale):
     evidence = report["evidence"]
     index = {}
     for record in report["assets"]:
-        for kind, references in record["evidence"].items():
+        for references in record["evidence"].values():
             for reference in references:
                 evidence_id = reference["id"] if isinstance(reference, dict) else reference
                 index.setdefault(evidence_id, []).append(record["id"])
@@ -133,16 +149,18 @@ def finish(report, changes, stale):
     current = [r for r in report["assets"] if r["presence"] == "current"]
     statuses = Counter(r["status"] for r in current)
     report["summary"] = {
-        "assets": len(current), "stale_assets": len(stale),
+        "assets": len(current),
+        "stale_assets": len(stale),
         "by_status": {s: statuses.get(s, 0) for s in STATUS_PRIORITY},
         "by_kind": dict(Counter(r["kind"] for r in current)),
-        "matching_firewall_rules": sum(
-            r["category"] in MATCHING and not r["all_destinations_excluded"] for r in rules),
+        "matching_firewall_rules": sum(r["category"] in MATCHING and not r["all_destinations_excluded"] for r in rules),
         "rules_by_category": dict(Counter(r["category"] for r in rules)),
         "excluded_private_partner_rules": sorted(
-            r["name"] for r in rules if r["category"] == fwrules.PRIVATE_PARTNER_ONLY),
+            r["name"] for r in rules if r["category"] == fwrules.PRIVATE_PARTNER_ONLY
+        ),
         "excluded_private_destination_rules": sorted(r["name"] for r in rules if r["excluded_destinations"]),
-        "potentially_out_of_scope": statuses.get(RESTRICTED, 0), "needs_review": statuses.get(NEEDS_REVIEW, 0),
+        "potentially_out_of_scope": statuses.get(RESTRICTED, 0),
+        "needs_review": statuses.get(NEEDS_REVIEW, 0),
     }
     return report
 

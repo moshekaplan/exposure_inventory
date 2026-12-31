@@ -58,8 +58,15 @@ def collect(client, only_zones=()):
         if wanted and zone not in wanted:
             continue
         kind, target = details.get("type", ""), normalize(details.get("target") or "")
-        data.zones.append({"zone": zone, "type": kind, "state": details.get("activationState", ""),
-                           "contract": details.get("contractId", ""), **({"alias_of": target} if target else {})})
+        data.zones.append(
+            {
+                "zone": zone,
+                "type": kind,
+                "state": details.get("activationState", ""),
+                "contract": details.get("contractId", ""),
+                **({"alias_of": target} if target else {}),
+            }
+        )
         try:
             # Alias zones have no records of their own; they answer with the target zone's records.
             records = fetch(target if kind.upper() == "ALIAS" and target else zone)
@@ -70,12 +77,14 @@ def collect(client, only_zones=()):
         for item in records:
             name = normalize(item["name"])
             if kind.upper() == "ALIAS" and target and (name == target or name.endswith("." + target)):
-                name = name[:-len(target)] + zone
+                name = name[: -len(target)] + zone
             record_type = item["type"].upper()
             values = [str(v) for v in item.get("rdata", [])]
-            data.records.append(DnsRecord(evidence_id("dns", zone, name, record_type), zone, name, record_type,
-                                          values, item.get("ttl")))
+            data.records.append(
+                DnsRecord(evidence_id("dns", zone, name, record_type), zone, name, record_type, values, item.get("ttl"))
+            )
             if record_type == "NS" and name != zone:
                 data.warnings.append(
-                    f"Subdomain '{name}' is delegated to {', '.join(values)}; its records are not in zone '{zone}'.")
+                    f"Subdomain '{name}' is delegated to {', '.join(values)}; its records are not in zone '{zone}'."
+                )
     return data

@@ -2,6 +2,11 @@
 __pycache__/
 *.egg-info/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+build/
+dist/
 reports/
 # Local configuration and exports are sensitive
 /config.yaml

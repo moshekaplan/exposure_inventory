@@ -28,8 +28,9 @@ def collect(config, resolver):
     addresses = AddressExpander(scopes, resolver)
     resolver.prefetch(addresses.fqdns())
     reader = RuleReader(scopes, addresses, ServiceExpander(scopes), config)
-    data = FirewallData(rules=reader.security_rules(), nat_rules=reader.nat_rules(), source=source,
-                        warnings=scopes.warnings)
+    data = FirewallData(
+        rules=reader.security_rules(), nat_rules=reader.nat_rules(), source=source, warnings=scopes.warnings
+    )
     source["device_groups"] = scopes.selected
 
     zones = config.firewall.external_zones + config.firewall.partner_zones

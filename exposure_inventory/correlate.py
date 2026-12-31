@@ -142,8 +142,10 @@ class Correlator:
             limited = [p for p in self._properties_for(host) if p.ip_conditions]
             if limited:
                 state = waf.REVIEW
-                reasons = reasons + [f"Property '{p.name}' has access rules based on client addresses; check them manually"
-                                     for p in limited]
+                reasons = reasons + [
+                    f"Property '{p.name}' has access rules based on client addresses; check them manually"
+                    for p in limited
+                ]
         return state, reasons, protections
 
     def _host(self, name, sources):
@@ -206,8 +208,11 @@ class Correlator:
             asset.path(NO_EXPOSURE, route, "No firewall rule allows outside access to this address")
         else:
             asset.roles.add("hosted elsewhere")
-            asset.path(EXPOSED_DIRECT, route,
-                       "Public address that no firewall rule covers; presumed hosted elsewhere and reachable")
+            asset.path(
+                EXPOSED_DIRECT,
+                route,
+                "Public address that no firewall rule covers; presumed hosted elsewhere and reachable",
+            )
             return "elsewhere"
         return state
 
@@ -266,7 +271,9 @@ class Correlator:
                 for record in view.records:
                     asset.records[record.id] = record
                 if not view.addresses:
-                    unknown.append(f"Origin '{host}' has no known address" + (f": {view.problem}" if view.problem else ""))
+                    unknown.append(
+                        f"Origin '{host}' has no known address" + (f": {view.problem}" if view.problem else "")
+                    )
                 for address in view.addresses:
                     self._origin_address(asset, host, address, bypass, unknown)
         return list(dict.fromkeys(bypass)), list(dict.fromkeys(unknown))
@@ -286,9 +293,11 @@ class Correlator:
         elif state == fw.REVIEW:
             unknown += [f"{label}: {m.reason}" for m in matches if m.state == state]
         elif state in (fw.PRIVATE, fw.UNROUTABLE, fw.NONE):
-            where = "no firewall rule was found that lets Akamai reach it" \
-                if addresses.overlaps(self.fw.behind) or addresses.issubset(NOT_INTERNET_ROUTABLE) \
+            where = (
+                "no firewall rule was found that lets Akamai reach it"
+                if addresses.overlaps(self.fw.behind) or addresses.issubset(NOT_INTERNET_ROUTABLE)
                 else "it is not behind this firewall, so direct access cannot be ruled out"
+            )
             unknown.append(f"{label}: {where}")
 
     # Addresses
@@ -324,8 +333,14 @@ class Correlator:
                         continue
                     self._address_asset(addresses, {FIREWALL}).tags.update(leaf.tags)
                 if leaf.unresolved and leaf.kind != "fqdn":
-                    self._rule_only("unresolved", f"{leaf.value} ({leaf.kind})", rule, (leaf.chain,),
-                                    f"Destination is unknown: {leaf.unresolved}", review=True)
+                    self._rule_only(
+                        "unresolved",
+                        f"{leaf.value} ({leaf.kind})",
+                        rule,
+                        (leaf.chain,),
+                        f"Destination is unknown: {leaf.unresolved}",
+                        review=True,
+                    )
 
     def _fqdn_destination(self, rule, leaf):
         """The firewall's view of a name can differ from the zone data, so judge both."""
@@ -425,22 +440,32 @@ def to_record(asset, config):
     lists = sorted({i for p in asset.protections.values() for i in p.network_lists})
     status = asset.status
     return {
-        "id": asset.id, "kind": asset.kind, "name": asset.name, "status": status,
+        "id": asset.id,
+        "kind": asset.kind,
+        "name": asset.name,
+        "status": status,
         "potentially_out_of_scope": status == RESTRICTED,
         "addresses": asset.addresses.to_strings(),
         "internal_systems": sorted(asset.internal),
-        "owner": override.get("owner", ""), "notes": override.get("notes", ""),
-        "roles": sorted(asset.roles), "tags": sorted(asset.tags), "discovered_by": sorted(asset.sources),
+        "owner": override.get("owner", ""),
+        "notes": override.get("notes", ""),
+        "roles": sorted(asset.roles),
+        "tags": sorted(asset.tags),
+        "discovered_by": sorted(asset.sources),
         "reasons": [p["reason"] for p in asset.paths if p["status"] == status],
         "paths": sorted(asset.paths, key=lambda p: STATUS_PRIORITY.index(p["status"])),
-        "dns_chain": asset.dns_chain, "related_assets": sorted(asset.related - {asset.id}),
+        "dns_chain": asset.dns_chain,
+        "related_assets": sorted(asset.related - {asset.id}),
         "evidence": {
             "firewall_rules": [
                 {"id": rule_id, "effect": match.state, "matched_through": [chain_to_list(c) for c in chains]}
-                for rule_id, (match, chains) in asset.rules.items()],
-            "nat_rules": sorted(asset.nats), "firewall_services": sorted(asset.services),
-            "dns_records": sorted(asset.records), "akamai_properties": sorted(asset.properties),
-            "akamai_waf": sorted(asset.protections), "network_lists": lists,
+                for rule_id, (match, chains) in asset.rules.items()
+            ],
+            "nat_rules": sorted(asset.nats),
+            "firewall_services": sorted(asset.services),
+            "dns_records": sorted(asset.records),
+            "akamai_properties": sorted(asset.properties),
+            "akamai_waf": sorted(asset.protections),
+            "network_lists": lists,
         },
     }
-

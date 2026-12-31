@@ -27,6 +27,7 @@ def evidence_id(prefix, *parts):
 @dataclass
 class Side:
     """The source or destination of a rule."""
+
     names: list
     leaves: tuple
     negated: bool
@@ -46,7 +47,8 @@ class Side:
     @property
     def is_broad(self):
         return self.negated or any(
-            start == 0 and end in (2**32 - 1, 2**128 - 1) for _, start, end in self.listed.intervals)
+            start == 0 and end in (2**32 - 1, 2**128 - 1) for _, start, end in self.listed.intervals
+        )
 
 
 @dataclass
@@ -85,23 +87,42 @@ class SecurityRule:
                 "members": value.names,
                 "negated": value.negated,
                 "expansion": [
-                    {"chain": chain_to_list(leaf.chain), "addresses": leaf.addresses.to_strings(),
-                     "unresolved": leaf.unresolved}
+                    {
+                        "chain": chain_to_list(leaf.chain),
+                        "addresses": leaf.addresses.to_strings(),
+                        "unresolved": leaf.unresolved,
+                    }
                     for leaf in value.leaves
                 ],
             }
 
         return {
-            "id": self.id, "name": self.name, "uuid": self.uuid, "category": self.category,
-            "defined_in": self.location, "rulebase": self.rulebase, "applies_to_device_groups": self.applies_to,
-            "xpath": self.xpath, "position": self.order, "action": self.action, "rule_type": self.rule_type,
-            "from_zones": self.from_zones, "to_zones": self.to_zones, "zone_roles": self.zone_roles,
-            "source": side(self.source), "destination": side(self.destination),
+            "id": self.id,
+            "name": self.name,
+            "uuid": self.uuid,
+            "category": self.category,
+            "defined_in": self.location,
+            "rulebase": self.rulebase,
+            "applies_to_device_groups": self.applies_to,
+            "xpath": self.xpath,
+            "position": self.order,
+            "action": self.action,
+            "rule_type": self.rule_type,
+            "from_zones": self.from_zones,
+            "to_zones": self.to_zones,
+            "zone_roles": self.zone_roles,
+            "source": side(self.source),
+            "destination": side(self.destination),
             "external_source_addresses": self.external_source.to_strings(),
-            "applications": self.applications, "services": self.services,
+            "applications": self.applications,
+            "services": self.services,
             "ports": [f"{p}/{a}" if a == b else f"{p}/{a}-{b}" for p, a, b in self.ports],
-            "other_conditions": self.restrictions, "target_firewalls": self.targets,
-            "earlier_deny_rules": self.earlier_denies, "fully_blocked_by_earlier_deny": self.fully_blocked, "description": self.description, "tags": self.tags,
+            "other_conditions": self.restrictions,
+            "target_firewalls": self.targets,
+            "earlier_deny_rules": self.earlier_denies,
+            "fully_blocked_by_earlier_deny": self.fully_blocked,
+            "description": self.description,
+            "tags": self.tags,
         }
 
 
@@ -133,12 +154,20 @@ class NatRule:
 
     def to_evidence(self):
         return {
-            "id": self.id, "name": self.name, "kind": self.kind, "defined_in": self.location,
-            "rulebase": self.rulebase, "xpath": self.xpath, "from_zones": self.from_zones,
+            "id": self.id,
+            "name": self.name,
+            "kind": self.kind,
+            "defined_in": self.location,
+            "rulebase": self.rulebase,
+            "xpath": self.xpath,
+            "from_zones": self.from_zones,
             "applies_to_device_groups": self.applies_to,
-            "original_destination": self.original.to_strings(), "original_expansion": self.original_chains,
-            "translated_to": self.translated.to_strings(), "translated_members": self.translated_names,
-            "translated_port": self.port, "unresolved": self.unresolved,
+            "original_destination": self.original.to_strings(),
+            "original_expansion": self.original_chains,
+            "translated_to": self.translated.to_strings(),
+            "translated_members": self.translated_names,
+            "translated_port": self.port,
+            "unresolved": self.unresolved,
         }
 
 
@@ -166,8 +195,11 @@ class RuleReader:
         if rule_kind == "security":
             for scope in lineage:
                 element = self._scopes.element(scope)
-                entry = None if element is None else element.find(
-                    "./post-rulebase/default-security-rules/rules/entry[@name='interzone-default']")
+                entry = (
+                    None
+                    if element is None
+                    else element.find("./post-rulebase/default-security-rules/rules/entry[@name='interzone-default']")
+                )
                 if entry is not None:
                     yield scope, "default-security-rules", entry
                     break
@@ -197,8 +229,9 @@ class RuleReader:
         if any(leaf.external for leaf in source.leaves) and not source.negated:
             return EXPOSED, outside
         if outside:
-            return (AKAMAI_ONLY if self._akamai and outside.issubset(self._akamai) and not source.unresolved
-                    else EXPOSED), outside
+            return (
+                AKAMAI_ONLY if self._akamai and outside.issubset(self._akamai) and not source.unresolved else EXPOSED
+            ), outside
         if source.unresolved:
             return UNCERTAIN, outside
         if addresses & self._trusted:
@@ -220,10 +253,16 @@ class RuleReader:
                 if text(entry, "disabled") == "yes" or not roles or action not in BLOCKING | {"allow"}:
                     continue
 
-                source = self._side(device_group, ["any"] if is_default else members(entry, "source"),
-                                    text(entry, "negate-source") == "yes")
-                destination = self._side(device_group, ["any"] if is_default else members(entry, "destination"),
-                                         text(entry, "negate-destination") == "yes")
+                source = self._side(
+                    device_group,
+                    ["any"] if is_default else members(entry, "source"),
+                    text(entry, "negate-source") == "yes",
+                )
+                destination = self._side(
+                    device_group,
+                    ["any"] if is_default else members(entry, "destination"),
+                    text(entry, "negate-destination") == "yes",
+                )
                 applications = ["any"] if is_default else members(entry, "application")
                 services = ["any"] if is_default else members(entry, "service")
                 restrictions = {}
@@ -243,19 +282,28 @@ class RuleReader:
                 name = entry.get("name")
 
                 if action in BLOCKING:
-                    unconditional = (applications == ["any"] and services == ["any"]
-                                     and not restrictions and not targets)
-                    denies.append({"name": name, "scope": scope, "rulebase": phase, "from": set(from_zones),
-                                   "to": set(to_zones), "source": source, "destination": destination,
-                                   "unconditional": unconditional,
-                                   "rule_type": text(entry, "rule-type", "universal")})
+                    unconditional = applications == ["any"] and services == ["any"] and not restrictions and not targets
+                    denies.append(
+                        {
+                            "name": name,
+                            "scope": scope,
+                            "rulebase": phase,
+                            "from": set(from_zones),
+                            "to": set(to_zones),
+                            "source": source,
+                            "destination": destination,
+                            "unconditional": unconditional,
+                            "rule_type": text(entry, "rule-type", "universal"),
+                        }
+                    )
                     continue
 
                 category, outside = self._categorize(source, roles)
                 # The same rule can expand differently per device group when objects are overridden.
                 key = (scope, phase, name, source.leaves, destination.leaves)
-                earlier = self._earlier_denies(denies, from_zones, to_zones, source, destination,
-                                              outside or source.addresses)
+                earlier = self._earlier_denies(
+                    denies, from_zones, to_zones, source, destination, outside or source.addresses
+                )
                 blocked = any(d["coverage"] == "full" for d in earlier)
                 if key in selected:
                     rule = selected[key]
@@ -267,14 +315,33 @@ class RuleReader:
                     continue
                 variant = sum(1 for k in selected if k[:3] == key[:3])
                 selected[key] = SecurityRule(
-                    id=evidence_id("rule", scope, phase, name, variant), name=name, uuid=entry.get("uuid", ""),
-                    location=scope, rulebase=phase, xpath=self._xpath(scope, phase, "security", name), order=order,
-                    action=action, rule_type=text(entry, "rule-type", "universal"), from_zones=from_zones,
-                    to_zones=to_zones, source=source, destination=destination, applications=applications,
-                    services=services, ports=self._services.expand(device_group, services),
-                    applies_to=[device_group], category=category, zone_roles=roles, external_source=outside,
-                    restrictions=restrictions, targets=targets, earlier_denies=earlier,
-                    description=text(entry, "description"), tags=members(entry, "tag"), fully_blocked=blocked)
+                    id=evidence_id("rule", scope, phase, name, variant),
+                    name=name,
+                    uuid=entry.get("uuid", ""),
+                    location=scope,
+                    rulebase=phase,
+                    xpath=self._xpath(scope, phase, "security", name),
+                    order=order,
+                    action=action,
+                    rule_type=text(entry, "rule-type", "universal"),
+                    from_zones=from_zones,
+                    to_zones=to_zones,
+                    source=source,
+                    destination=destination,
+                    applications=applications,
+                    services=services,
+                    ports=self._services.expand(device_group, services),
+                    applies_to=[device_group],
+                    category=category,
+                    zone_roles=roles,
+                    external_source=outside,
+                    restrictions=restrictions,
+                    targets=targets,
+                    earlier_denies=earlier,
+                    description=text(entry, "description"),
+                    tags=members(entry, "tag"),
+                    fully_blocked=blocked,
+                )
         return list(selected.values())
 
     def _earlier_denies(self, denies, from_zones, to_zones, source, destination, admitted):
@@ -289,18 +356,27 @@ class RuleReader:
             if not ("any" in deny["to"] or "any" in to_zones or not to_zones or deny["to"] & set(to_zones)):
                 continue
             unknown = d_source.unresolved or d_destination.unresolved or source.unresolved or destination.unresolved
-            if not unknown and not (d_source.addresses.overlaps(admitted)
-                                    and d_destination.addresses.overlaps(destination.addresses)):
+            if not unknown and not (
+                d_source.addresses.overlaps(admitted) and d_destination.addresses.overlaps(destination.addresses)
+            ):
                 continue
             full = (
-                deny["unconditional"] and not unknown and deny["rule_type"] == "universal"
+                deny["unconditional"]
+                and not unknown
+                and deny["rule_type"] == "universal"
                 and ("any" in deny["from"] or relevant <= deny["from"])
-                and ("any" in deny["to"] or bool(to_zones) and set(to_zones) <= deny["to"])
+                and ("any" in deny["to"] or (bool(to_zones) and set(to_zones) <= deny["to"]))
                 and admitted.issubset(d_source.addresses)
                 and destination.addresses.issubset(d_destination.addresses)
             )
-            result.append({"name": deny["name"], "defined_in": deny["scope"], "rulebase": deny["rulebase"],
-                           "coverage": "full" if full else "possible"})
+            result.append(
+                {
+                    "name": deny["name"],
+                    "defined_in": deny["scope"],
+                    "rulebase": deny["rulebase"],
+                    "coverage": "full" if full else "possible",
+                }
+            )
         return result
 
     def nat_rules(self):
@@ -321,27 +397,45 @@ class RuleReader:
 
     def _destination_nat(self, device_group, scope, phase, entry):
         name = entry.get("name")
-        common = {"id": "", "name": name, "location": scope, "rulebase": phase,
-                  "xpath": self._xpath(scope, phase, "nat", name), "applies_to": [device_group]}
+        common = {
+            "id": "",
+            "name": name,
+            "location": scope,
+            "rulebase": phase,
+            "xpath": self._xpath(scope, phase, "nat", name),
+            "applies_to": [device_group],
+        }
 
         def build(kind, zones, original_names, translated_names, port=""):
             original = self._side(device_group, original_names, False)
             translated = self._side(device_group, translated_names, False)
             return NatRule(
-                **common, from_zones=zones, kind=kind, original=original.addresses,
-                translated=translated.addresses, translated_names=translated_names,
-                original_chains=[chain_to_list(leaf.chain) for leaf in original.leaves], port=port,
-                unresolved=[f"{leaf.value}: {leaf.unresolved}"
-                            for leaf in original.unresolved + translated.unresolved])
+                **common,
+                from_zones=zones,
+                kind=kind,
+                original=original.addresses,
+                translated=translated.addresses,
+                translated_names=translated_names,
+                original_chains=[chain_to_list(leaf.chain) for leaf in original.leaves],
+                port=port,
+                unresolved=[f"{leaf.value}: {leaf.unresolved}" for leaf in original.unresolved + translated.unresolved],
+            )
 
         zones = members(entry, "from")
         for tag in ("destination-translation", "dynamic-destination-translation"):
             target = text(entry, f"{tag}/translated-address")
             if target and self._zones_admit_outside(zones):
-                yield build(tag, zones, members(entry, "destination"), [target],
-                            text(entry, f"{tag}/translated-port"))
+                yield build(tag, zones, members(entry, "destination"), [target], text(entry, f"{tag}/translated-port"))
         static = entry.find("./source-translation/static-ip")
-        if static is not None and text(static, "bi-directional") == "yes" and text(static, "translated-address") \
-                and self._zones_admit_outside(members(entry, "to")):
-            yield build("bi-directional source NAT", members(entry, "to"),
-                        [text(static, "translated-address")], members(entry, "source"))
+        if (
+            static is not None
+            and text(static, "bi-directional") == "yes"
+            and text(static, "translated-address")
+            and self._zones_admit_outside(members(entry, "to"))
+        ):
+            yield build(
+                "bi-directional source NAT",
+                members(entry, "to"),
+                [text(static, "translated-address")],
+                members(entry, "source"),
+            )

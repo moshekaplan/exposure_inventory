@@ -24,20 +24,23 @@ def categories(data):
     return {r.name: r.category for r in data.rules}
 
 
-@pytest.mark.parametrize("source,expected", [
-    ("any", "exposed"),
-    ("8.8.8.8", "exposed"),
-    ("8.8.8.0-8.8.8.9", "exposed"),
-    ("0.0.0.0/0", "exposed"),
-    ("10.0.0.0/7", "exposed"),               # only partly RFC1918
-    ("203.0.112.0/23", "exposed"),           # only partly trusted
-    ("2001:db8::/32", "exposed"),
-    ("US", "exposed"),
-    ("203.0.113.7", "trusted_only"),
-    ("192.0.2.5", "akamai_only"),
-    ("192.168.1.0/24", "private_only"),
-    ("panw-known-ip-list", "uncertain_source"),
-])
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("any", "exposed"),
+        ("8.8.8.8", "exposed"),
+        ("8.8.8.0-8.8.8.9", "exposed"),
+        ("0.0.0.0/0", "exposed"),
+        ("10.0.0.0/7", "exposed"),  # only partly RFC1918
+        ("203.0.112.0/23", "exposed"),  # only partly trusted
+        ("2001:db8::/32", "exposed"),
+        ("US", "exposed"),
+        ("203.0.113.7", "trusted_only"),
+        ("192.0.2.5", "akamai_only"),
+        ("192.168.1.0/24", "private_only"),
+        ("panw-known-ip-list", "uncertain_source"),
+    ],
+)
 def test_source_categories(env, source, expected):
     assert categories(collect(env, panorama(group_xml("DG", rule("r", source))))) == {"r": expected}
 
@@ -55,9 +58,14 @@ def test_negated_source(env):
 
 
 def test_only_enabled_allow_rules_from_configured_zones(env):
-    rules = (rule("yes") + rule("any-zone", from_zone="any") + rule("inside", from_zone="Internal")
-             + rule("denied", action="deny", destination="198.51.100.77")
-             + rule("off", extra="<disabled>yes</disabled>") + rule("wrong-case", from_zone="external"))
+    rules = (
+        rule("yes")
+        + rule("any-zone", from_zone="any")
+        + rule("inside", from_zone="Internal")
+        + rule("denied", action="deny", destination="198.51.100.77")
+        + rule("off", extra="<disabled>yes</disabled>")
+        + rule("wrong-case", from_zone="external")
+    )
     assert set(categories(collect(env, panorama(group_xml("DG", rules))))) == {"yes", "any-zone"}
 
 
@@ -74,9 +82,13 @@ def test_private_partner_setting_still_excludes_trusted_range(env):
 
 
 def test_nested_group_and_fqdn_keep_the_full_chain(env):
-    shared = (f"<address>{address('h', 'partner.example.net', 'fqdn')}</address>"
-              f"<address-group>{group('outer', 'inner')}{group('inner', 'h')}</address-group>")
-    data = collect(env, panorama(group_xml("DG", rule("r", "outer")), shared), {"partner.example.net": ["9.9.9.9", "2001:db8::9"]})
+    shared = (
+        f"<address>{address('h', 'partner.example.net', 'fqdn')}</address>"
+        f"<address-group>{group('outer', 'inner')}{group('inner', 'h')}</address-group>"
+    )
+    data = collect(
+        env, panorama(group_xml("DG", rule("r", "outer")), shared), {"partner.example.net": ["9.9.9.9", "2001:db8::9"]}
+    )
     leaf = data.rules[0].source.leaves[0]
     assert [dict(s)["name"] for s in leaf.chain] == ["outer", "inner", "h", "partner.example.net"]
     assert leaf.addresses.to_strings() == ["9.9.9.9", "2001:db8::9"]
@@ -102,17 +114,27 @@ def test_circular_group_is_reported_not_fatal(env):
 
 
 def test_dynamic_group(env):
-    shared = (f"<address>{address('web', '8.8.4.4', tag='web')}{address('db', '8.8.8.8', tag='db')}</address>"
-              "<address-group><entry name='dag'><dynamic><filter>'web' or 'mail'</filter></dynamic></entry></address-group>")
+    shared = (
+        f"<address>{address('web', '8.8.4.4', tag='web')}{address('db', '8.8.8.8', tag='db')}</address>"
+        "<address-group><entry name='dag'><dynamic><filter>'web' or 'mail'</filter></dynamic></entry></address-group>"
+    )
     source = collect(env, panorama(group_xml("DG", rule("r", "dag")), shared)).rules[0].source
     assert source.listed.to_strings() == ["8.8.4.4"]
     assert len(source.unresolved) == 1
 
 
-@pytest.mark.parametrize("expression,expected", [
-    ("'a'", True), ("a and b", True), ("'a' and 'x'", False), ("'x' or 'b'", True),
-    ("'x' or 'a' and 'b'", True), ("('x' or 'a') and 'y'", False), ("'with space' or \"a\"", True),
-])
+@pytest.mark.parametrize(
+    "expression,expected",
+    [
+        ("'a'", True),
+        ("a and b", True),
+        ("'a' and 'x'", False),
+        ("'x' or 'b'", True),
+        ("'x' or 'a' and 'b'", True),
+        ("('x' or 'a') and 'y'", False),
+        ("'with space' or \"a\"", True),
+    ],
+)
 def test_tag_filter(expression, expected):
     assert evaluate_tag_filter(expression, {"a", "b"}) is expected
 
@@ -144,9 +166,15 @@ def test_overridden_object_is_evaluated_per_device_group(env):
 
 
 def test_rule_order_and_deny_coverage(env):
-    groups = (group_xml("Parent", rule("deny-all", action="deny", to_zone="any", destination="any"), post=rule("parent-post"))
-              + group_xml("Child", rule("child-pre"), post=rule("child-post")) + group_xml("Other", rule("other")))
-    rules = {r.name: r for r in collect(env, panorama(groups, hierarchy=HIERARCHY), firewall="  device_groups: [Child]").rules}
+    groups = (
+        group_xml("Parent", rule("deny-all", action="deny", to_zone="any", destination="any"), post=rule("parent-post"))
+        + group_xml("Child", rule("child-pre"), post=rule("child-post"))
+        + group_xml("Other", rule("other"))
+    )
+    rules = {
+        r.name: r
+        for r in collect(env, panorama(groups, hierarchy=HIERARCHY), firewall="  device_groups: [Child]").rules
+    }
     assert [n for n, r in sorted(rules.items(), key=lambda i: i[1].order)] == ["child-pre", "child-post", "parent-post"]
     assert rules["child-pre"].fully_blocked
 
@@ -166,8 +194,10 @@ def test_deny_in_one_device_group_does_not_block_shared_rule_elsewhere(env):
 
 
 def test_interzone_default_changed_to_allow(env):
-    override = ("<post-rulebase><default-security-rules><rules><entry name='interzone-default'><action>allow</action>"
-                "</entry></rules></default-security-rules></post-rulebase>")
+    override = (
+        "<post-rulebase><default-security-rules><rules><entry name='interzone-default'><action>allow</action>"
+        "</entry></rules></default-security-rules></post-rulebase>"
+    )
     assert categories(collect(env, panorama(group_xml("DG"), override))) == {"interzone-default": "exposed"}
 
 
@@ -193,8 +223,10 @@ def test_nat_single_range_and_bidirectional(env):
 
 
 def test_services_expand_through_groups(env):
-    shared = ("<service><entry name='s1'><protocol><tcp><port>80,8000-8010</port></tcp></protocol></entry></service>"
-              "<service-group><entry name='sg'><members><member>s1</member><member>service-https</member></members></entry></service-group>")
+    shared = (
+        "<service><entry name='s1'><protocol><tcp><port>80,8000-8010</port></tcp></protocol></entry></service>"
+        "<service-group><entry name='sg'><members><member>s1</member><member>service-https</member></members></entry></service-group>"
+    )
     data = collect(env, panorama(group_xml("DG", rule("r", service="sg")), shared))
     assert data.rules[0].ports == [("tcp", 80, 80), ("tcp", 443, 443), ("tcp", 8000, 8010)]
 
@@ -209,13 +241,16 @@ def test_api_response_wrapper_is_accepted():
     assert loader.parse(f'<response status="success"><result>{xml}</result></response>').tag == "config"
 
 
-@pytest.mark.parametrize("xml,message", [
-    ("not xml", "not valid XML"),
-    ("<other/>", "No <config>"),
-    ('<response status="error"/>', "error response"),
-    ("<config><devices><entry><vsys/></entry></devices></config>", "standalone firewall"),
-    ('<!DOCTYPE x [<!ENTITY a "b">]><config>&a;</config>', "not valid XML"),
-])
+@pytest.mark.parametrize(
+    "xml,message",
+    [
+        ("not xml", "not valid XML"),
+        ("<other/>", "No <config>"),
+        ('<response status="error"/>', "error response"),
+        ("<config><devices><entry><vsys/></entry></devices></config>", "standalone firewall"),
+        ('<!DOCTYPE x [<!ENTITY a "b">]><config>&a;</config>', "not valid XML"),
+    ],
+)
 def test_unusable_files(xml, message):
     with pytest.raises(paloalto.FirewallConfigError, match=message):
         loader.parse(xml)

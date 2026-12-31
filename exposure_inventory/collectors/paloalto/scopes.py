@@ -35,7 +35,8 @@ class Scopes:
         unknown = sorted(set(selected) - set(self.device_groups))
         if unknown:
             raise FirewallConfigError(
-                f"Unknown device group(s): {', '.join(unknown)}. Available: {', '.join(self.device_groups)}")
+                f"Unknown device group(s): {', '.join(unknown)}. Available: {', '.join(self.device_groups)}"
+            )
         self.selected = [dg for dg in self.device_groups if not selected or dg in selected]
         self._index = {name: self._index_objects(element) for name, element in self._elements.items()}
 
@@ -45,7 +46,8 @@ class Scopes:
         if not hierarchy and len(self.device_groups) > 1:
             self.warnings.append(
                 "The configuration has no device-group hierarchy (<readonly> section); every device group "
-                "is treated as a direct child of 'shared', so inherited rules and objects may be missed.")
+                "is treated as a direct child of 'shared', so inherited rules and objects may be missed."
+            )
         for entry in hierarchy:
             parent = text(entry, "parent-dg")
             if parent in self._elements and entry.get("name") in self._elements:

@@ -19,7 +19,7 @@ class AkamaiError(Exception):
 class ApiClient:
     """Issues signed GET requests. There is deliberately no way to send any other method."""
 
-    RETRY_STATUS = {429, 500, 502, 503, 504}
+    RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
 
     def __init__(self, config, sleep=time.sleep):
         try:
@@ -29,7 +29,8 @@ class ApiClient:
         except (ConfigParserError, OSError, KeyError) as exc:
             raise AkamaiError(
                 f"Cannot read Akamai credentials from section '{config.edgerc_section}' of "
-                f"{config.edgerc_path}: {type(exc).__name__}") from exc
+                f"{config.edgerc_path}: {type(exc).__name__}"
+            ) from exc
         self._base = f"https://{host.strip().strip('/')}"
         self._switch_key = config.account_switch_key
         self._sleep = sleep
@@ -45,16 +46,15 @@ class ApiClient:
         for attempt in range(attempts):
             last = attempt == attempts - 1
             try:
-                response = self._session.get(self._base + path, params=params, timeout=(10, 120),
-                                             allow_redirects=False)
+                response = self._session.get(self._base + path, params=params, timeout=(10, 120), allow_redirects=False)
             except requests.RequestException as exc:
                 if last:
                     raise AkamaiError(f"GET {path} failed: {type(exc).__name__}") from exc
-                self._sleep(2 ** attempt)
+                self._sleep(2**attempt)
                 continue
             if response.status_code in self.RETRY_STATUS and not last:
                 delay = response.headers.get("Retry-After", "")
-                self._sleep(min(int(delay), 60) if delay.isdigit() else 2 ** attempt)
+                self._sleep(min(int(delay), 60) if delay.isdigit() else 2**attempt)
                 continue
             if response.status_code != 200:
                 hint = " (check the API client's read permissions)" if response.status_code in (401, 403) else ""

@@ -51,7 +51,7 @@ class Resolver:
         pending = sorted({normalize(n) for n in names} - set(self._cache))
         if pending:
             with ThreadPoolExecutor(max_workers=16) as pool:
-                self._cache.update(zip(pending, pool.map(self._lookup, pending)))
+                self._cache.update(zip(pending, pool.map(self._lookup, pending), strict=True))
 
     def results(self):
         return dict(self._cache)
@@ -60,15 +60,13 @@ class Resolver:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         if name in self._hosts:
             found = self._hosts[name]
-            return Resolution(name, "ok" if found else "not_found", found,
-                              resolver="config dns.hosts", resolved_at=now)
+            return Resolution(name, "ok" if found else "not_found", found, resolver="config dns.hosts", resolved_at=now)
         try:
             backend = self._backend()
         except dns.exception.DNSException as exc:
             return Resolution(name, "error", resolved_at=now, detail=str(exc))
 
-        result = Resolution(name, "not_found", resolved_at=now,
-                            resolver=", ".join(str(n) for n in backend.nameservers))
+        result = Resolution(name, "not_found", resolved_at=now, resolver=", ".join(str(n) for n in backend.nameservers))
         errors = []
         for record_type in ("A", "AAAA"):
             try:

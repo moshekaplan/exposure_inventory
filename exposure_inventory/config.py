@@ -146,8 +146,7 @@ def load_config(path):
     if not isinstance(raw, dict):
         raise ConfigError("The config file must contain a mapping")
 
-    allowed = {"firewall", "akamai", "dns", "output", "overrides_path",
-               "trusted_public_ranges", "owned_public_ranges"}
+    allowed = {"firewall", "akamai", "dns", "output", "overrides_path", "trusted_public_ranges", "owned_public_ranges"}
     unknown = sorted(set(raw) - allowed)
     if unknown:
         raise ConfigError(f"Unknown top-level setting(s): {', '.join(map(str, unknown))}")

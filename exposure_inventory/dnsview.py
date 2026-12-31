@@ -6,8 +6,15 @@ from .collectors.akamai_dns import HOST_TYPES
 from .netset import IPSet
 from .resolver import normalize
 
-EDGE_SUFFIXES = (".edgekey.net", ".edgesuite.net", ".akamaiedge.net", ".akamaized.net", ".akamai.net",
-                 ".akamaihd.net", ".akadns.net")
+EDGE_SUFFIXES = (
+    ".edgekey.net",
+    ".edgesuite.net",
+    ".akamaiedge.net",
+    ".akamaized.net",
+    ".akamai.net",
+    ".akamaihd.net",
+    ".akadns.net",
+)
 
 
 def is_edge(name):

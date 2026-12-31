@@ -15,8 +15,12 @@ NONE = "none"
 PRIORITY = [EXPOSED, REVIEW, AKAMAI, TRUSTED, PRIVATE, UNROUTABLE, NONE]
 
 RULE_STATE = {
-    r.EXPOSED: EXPOSED, r.UNCERTAIN: REVIEW, r.AKAMAI_ONLY: AKAMAI,
-    r.TRUSTED_ONLY: TRUSTED, r.PRIVATE_ONLY: PRIVATE, r.PRIVATE_PARTNER_ONLY: PRIVATE,
+    r.EXPOSED: EXPOSED,
+    r.UNCERTAIN: REVIEW,
+    r.AKAMAI_ONLY: AKAMAI,
+    r.TRUSTED_ONLY: TRUSTED,
+    r.PRIVATE_ONLY: PRIVATE,
+    r.PRIVATE_PARTNER_ONLY: PRIVATE,
 }
 
 
@@ -53,9 +57,14 @@ class FirewallView:
         for service in self.services:
             self.behind = self.behind | service.addresses
         self._broad_rules = [rule for rule in self.rules if rule.destination.is_broad]
-        self._leaf_index = IntervalIndex([
-            (leaf.addresses, (rule, leaf)) for rule in self.rules if not rule.destination.is_broad
-            for leaf in rule.destination.leaves])
+        self._leaf_index = IntervalIndex(
+            [
+                (leaf.addresses, (rule, leaf))
+                for rule in self.rules
+                if not rule.destination.is_broad
+                for leaf in rule.destination.leaves
+            ]
+        )
         self._service_index = IntervalIndex([(s.addresses, s) for s in self.services])
         self._nat_index = IntervalIndex([(n.original, n) for n in self.nat_rules if not self.is_broad(n.original)])
 
@@ -74,15 +83,25 @@ class FirewallView:
 
     def is_unroutable(self, rule, addresses):
         """True if only the internet could use the rule, and it cannot route to these addresses."""
-        return bool(self._exclude_private and addresses and addresses.issubset(RFC1918)
-                    and "partner" not in rule.zone_roles and not self.private_path(rule))
+        return bool(
+            self._exclude_private
+            and addresses
+            and addresses.issubset(RFC1918)
+            and "partner" not in rule.zone_roles
+            and not self.private_path(rule)
+        )
 
     def excluded_destinations(self, rule):
         """Returns (excluded addresses, whether the rule has no other destination)."""
         if rule.destination.negated or RULE_STATE[rule.category] == PRIVATE:
             return [], False
         hits = [not leaf.unresolved and self.is_unroutable(rule, leaf.addresses) for leaf in rule.destination.leaves]
-        excluded = [a for leaf, hit in zip(rule.destination.leaves, hits) if hit for a in leaf.addresses.to_strings()]
+        excluded = [
+            a
+            for leaf, hit in zip(rule.destination.leaves, hits, strict=True)
+            if hit
+            for a in leaf.addresses.to_strings()
+        ]
         return list(dict.fromkeys(excluded)), bool(hits) and all(hits)
 
     def rule_state(self, rule, addresses=None):
@@ -90,26 +109,34 @@ class FirewallView:
         state = RULE_STATE[rule.category]
         label = f"Rule '{rule.name}'"
         if self.is_unroutable(rule, addresses):
-            hint = " (it is the internal address of a NAT rule, but PAN-OS matches the public one)" \
-                if addresses.overlaps(self.nat_targets) else ""
+            hint = (
+                " (it is the internal address of a NAT rule, but PAN-OS matches the public one)"
+                if addresses.overlaps(self.nat_targets)
+                else ""
+            )
             return UNROUTABLE, f"{label} allows internet sources to a private address they cannot route to{hint}"
         if rule.fully_blocked:
             return REVIEW, f"{label} would allow access, but an earlier deny rule appears to block it completely"
         if state == EXPOSED:
             if addresses and addresses.issubset(NOT_INTERNET_ROUTABLE) and "partner" not in rule.zone_roles:
                 if addresses.overlaps(self.nat_targets) and addresses.issubset(RFC1918):
-                    return REVIEW, (f"{label} uses the internal (post-NAT) address; PAN-OS matches the public "
-                                    "address, so the rule may not work as intended")
+                    return REVIEW, (
+                        f"{label} uses the internal (post-NAT) address; PAN-OS matches the public "
+                        "address, so the rule may not work as intended"
+                    )
                 path = self.private_path(rule)
                 return REVIEW, f"{label} allows outside sources to a private address" + (
-                    f", which may be reachable because {path}" if path else " that the internet cannot route to")
+                    f", which may be reachable because {path}" if path else " that the internet cannot route to"
+                )
             if self.leads_outside(rule) and not (addresses and addresses.overlaps(self.behind)):
                 return REVIEW, f"{label} leads to an external zone, so the destination may not be your system"
             if addresses and addresses.issubset(NOT_INTERNET_ROUTABLE) and "external" in rule.zone_roles:
                 path = self.private_path(rule)
-                return EXPOSED, (f"{label} allows sources outside the trusted range to a private address, through the "
-                                 "partner zone" + (f" (also possible from outside: {path})" if path
-                                                   else " rather than from the internet"))
+                return EXPOSED, (
+                    f"{label} allows sources outside the trusted range to a private address, through the "
+                    "partner zone"
+                    + (f" (also possible from outside: {path})" if path else " rather than from the internet")
+                )
             return EXPOSED, f"{label} allows sources outside the trusted range"
         return state, {
             REVIEW: f"{label} has sources that could not be determined",

@@ -1,5 +1,7 @@
 # Exposure inventory
 
+[![CI](https://github.com/moshekaplan/exposure_inventory/actions/workflows/ci.yml/badge.svg)](https://github.com/moshekaplan/exposure_inventory/actions/workflows/ci.yml) [![CodeQL](https://github.com/moshekaplan/exposure_inventory/actions/workflows/codeql.yml/badge.svg)](https://github.com/moshekaplan/exposure_inventory/actions/workflows/codeql.yml)
+
 Maintains an inventory of internet-facing IT and OT systems by combining:
 
 - **Panorama:** security rules, NAT rules, and services on the firewall itself
@@ -93,4 +95,13 @@ Reports describe your attack surface. They are written with owner-only permissio
 
 ## Development
 
-Run the tests with `.venv/bin/python -m pytest`. Parts of the Panorama hierarchy handling are adapted from the CC0-licensed [palo_alto_firewall_analyzer](https://github.com/moshekaplan/palo_alto_firewall_analyzer).
+Run the same checks as CI:
+
+```sh
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy && .venv/bin/python -m pytest --cov
+```
+
+To release, update `__version__` in `exposure_inventory/__init__.py`, then push a matching tag such as `v0.2.0`. If all checks pass, GitHub Actions publishes a release with the built package.
+
+Parts of the Panorama hierarchy handling are adapted from the CC0-licensed [palo_alto_firewall_analyzer](https://github.com/moshekaplan/palo_alto_firewall_analyzer).

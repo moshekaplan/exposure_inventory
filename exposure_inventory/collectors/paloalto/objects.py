@@ -1,5 +1,6 @@
 """Expansion of rule members into addresses and ports, keeping every step as evidence."""
 
+import ipaddress
 import re
 from dataclasses import replace
 from typing import ClassVar
@@ -67,11 +68,21 @@ def evaluate_tag_filter(expression, tags):
     return value
 
 
+def widened(value):
+    """The whole range if a value such as 10.1.2.3/16 looks like one address but matches a range, or ''."""
+    try:
+        interface = ipaddress.ip_interface(value)
+    except ValueError:
+        return ""
+    return "" if interface.ip == interface.network.network_address else str(interface.network)
+
+
 class AddressExpander:
     def __init__(self, scopes, resolver):
         self._scopes = scopes
         self._resolver = resolver
         self._cache = {}
+        self.warnings = {}
 
     def expand(self, scope, name):
         """Returns the leaves for a rule member, as seen from a device group."""
@@ -112,9 +123,19 @@ class AddressExpander:
             ),
         )
 
+    def _detail(self, name, value):
+        network = widened(value)
+        if not network:
+            return value
+        self.warnings[name] = (
+            f"Address '{name}' is written as {value}, which matches all of {network}. "
+            f"If a single address is meant, change it to {value.split('/')[0]}."
+        )
+        return f"{value}, which matches all of {network}"
+
     def _literal(self, name):
         try:
-            return Leaf("literal", name, IPSet.parse(name), (step("literal", name),))
+            return Leaf("literal", name, IPSet.parse(name), (step("literal", name, detail=self._detail(name, name)),))
         except ValueError:
             pass
         if re.fullmatch(r"[A-Z0-9]{2}", name):
@@ -137,7 +158,7 @@ class AddressExpander:
         for kind in ("ip-netmask", "ip-range"):
             value = text(entry, kind)
             if value:
-                chain = (step("address", name, scope, value),)
+                chain = (step("address", name, scope, self._detail(name, value)),)
                 try:
                     return Leaf(kind, value, IPSet.parse(value), chain, tags=tags)
                 except ValueError:

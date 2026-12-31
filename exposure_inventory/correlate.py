@@ -39,6 +39,7 @@ class Asset:
         self.related = set()
         self.tags = set()
         self.dns_chain = []
+        self.has_wider_parts = False
 
     def path(self, status, route, reason):
         item = {"status": status, "route": route, "reason": reason}
@@ -204,11 +205,16 @@ class Correlator:
     def _direct(self, asset, addresses, label):
         """Judges the route from outside straight to an address."""
         route = f"direct to {label}"
-        matches = self.fw.matches(addresses)
+        found = self.fw.matches(addresses)
+        # What applies to a part of a range is reported for that part, not for the whole range.
+        matches = [m for m in found if not m.partial]
         for match in matches:
             asset.add_match(match)
         self._add_nat(asset, addresses)
         state = fw.worst(m.state for m in matches)
+        if fw.PRIORITY.index(fw.worst(m.state for m in found)) < fw.PRIORITY.index(state):
+            asset.has_wider_parts = True
+            asset.roles.add("parts of this range have wider access and are listed separately")
         reasons = [m.reason for m in matches if m.state == state]
         if state == fw.EXPOSED:
             for reason in reasons:
@@ -403,12 +409,17 @@ class Correlator:
         asset.path(status, "direct", f"{reason}. {detail}" if detail else reason)
 
     def _nat_destinations(self):
-        """Adds individually published addresses that rules cover only through a range or 'any'."""
+        """Adds published addresses that rules cover only through a range or 'any', limited to what the rules allow."""
         for nat in self.fw.nat_rules:
             if not nat.original or nat.original.covers_a_whole_family() or not self.fw.is_own(nat.original):
                 continue
-            if fw.worst(m.state for m in self.fw.matches(nat.original)) not in (fw.UNROUTABLE, fw.NONE):
-                self._address_asset(nat.original, nat.source_key)
+            pieces = {}
+            for match in self.fw.matches(nat.original):
+                if match.rule and match.state != fw.UNROUTABLE:
+                    for part in self.fw.covered_parts(match.rule, nat.original):
+                        pieces[part] = None
+            for part in filter(None, map(self.fw.own_part, pieces)):
+                self._address_asset(part, nat.source_key)
 
     def _device_services(self):
         for service in self.fw.services:
@@ -441,6 +452,13 @@ class Correlator:
                         asset.related.add(host.id)
                         host.related.add(asset.id)
                         asset.protections.update(host.protections)
+        ranges = [a for a in self.assets.values() if a.kind == "address"]
+        range_index = IntervalIndex([(a.addresses, a) for a in ranges])
+        for asset in ranges:
+            if asset.has_wider_parts:
+                for part in range_index.overlapping(asset.addresses):
+                    asset.related.add(part.id)
+                    part.related.add(asset.id)
         for asset in hosts:
             for other in asset.related:
                 if other in self.assets:
@@ -471,7 +489,7 @@ def to_record(asset, config):
         "kind": asset.kind,
         "name": asset.name,
         "status": status,
-        "potentially_out_of_scope": status == RESTRICTED,
+        "potentially_out_of_scope": status == RESTRICTED and not asset.has_wider_parts,
         "addresses": asset.addresses.to_strings(),
         "internal_systems": sorted(asset.internal),
         "owner": override.get("owner", ""),

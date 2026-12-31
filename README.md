@@ -128,6 +128,12 @@ A hostname that Akamai restricts is still `exposed_direct` if its origin can be 
 
 Enabled allow rules from an external or partner zone (or `any`) match if **any part** of the source is outside RFC1918 and the trusted ranges. Address groups, tag-based groups, ranges, regions and FQDNs are expanded. Rules limited to the trusted range are listed separately, as evidence for `restricted`.
 
+### Ranges
+
+Exposure of one address does not count against the range around it. If a rule limits a /16 to the trusted range and another opens one address in it, the address is `exposed_direct` and the /16 stays `restricted`, with a note and a link to the address. A NAT rule for a range adds only the addresses that security rules allow.
+
+An address object such as `198.51.5.7/16` matches the whole /16, although it looks like one address. The report warns about these.
+
 ### Which systems are yours
 
 Only systems in RFC1918 or your `owned_public_ranges` are reported. The trusted ranges, the firewall's own addresses and NAT addresses that lead to internal systems count as yours too. Left out are:

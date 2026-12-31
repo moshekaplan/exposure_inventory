@@ -38,16 +38,17 @@ def collect(options, settings, resolver):
     scopes = Scopes(root, options.device_groups, options.ancestor_objects_take_precedence)
 
     def read_rules(resolver):
-        reader = RuleReader(scopes, AddressExpander(scopes, resolver), ServiceExpander(scopes), settings)
-        return reader.policies(), reader.nat_rules()
+        addresses = AddressExpander(scopes, resolver)
+        reader = RuleReader(scopes, addresses, ServiceExpander(scopes), settings)
+        return reader.policies(), reader.nat_rules(), list(addresses.warnings.values())
 
     # A trial run finds the hostnames that matter, so that only those are looked up, in parallel.
     recorder = LookupRecorder()
-    policies, nat_rules = read_rules(recorder)
+    policies, nat_rules, notes = read_rules(recorder)
     if recorder.names:
         resolver.prefetch(recorder.names)
-        policies, nat_rules = read_rules(resolver)
-    warnings = scopes.warnings
+        policies, nat_rules, notes = read_rules(resolver)
+    warnings = scopes.warnings + notes
     private_paths, unchecked = device_services.private_paths(root, set(settings.external_zones))
     return FirewallData(
         policies=policies,

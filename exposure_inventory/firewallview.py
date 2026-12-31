@@ -31,6 +31,8 @@ class Match:
     rule: object = None
     chains: tuple = ()
     service: object = None
+    # True if it covers only some of the addresses asked about, so it says nothing about the rest.
+    partial: bool = False
 
 
 def worst(states):
@@ -230,19 +232,29 @@ class FirewallView:
             return found
         chains = {}
         for rule, leaf in self._leaf_index.overlapping(addresses):
-            chains.setdefault(rule.id, (rule, []))[1].append(leaf.chain)
+            entry = chains.setdefault(rule.id, (rule, [], []))
+            entry[1].append(leaf.chain)
+            entry[2].extend(leaf.addresses.intervals)
         # "Any" says nothing about systems hosted elsewhere.
         if addresses.issubset(self.behind):
             for rule in self._broad_rules:
                 if not self.leads_outside(rule) and rule.destination.addresses.overlaps(addresses):
-                    chains[rule.id] = (rule, [leaf.chain for leaf in rule.destination.leaves])
-        for rule, matched in chains.values():
+                    chains[rule.id] = (rule, [leaf.chain for leaf in rule.destination.leaves], addresses.intervals)
+        for rule, matched, covered in chains.values():
             state, reason = self.rule_state(rule, addresses)
-            found.append(Match(state, reason, rule=rule, chains=tuple(matched)))
+            partial = not addresses.issubset(IPSet(covered))
+            found.append(Match(state, reason, rule=rule, chains=tuple(matched), partial=partial))
         for service in self._service_index.overlapping(addresses):
             state, reason = self.service_state(service)
-            found.append(Match(state, reason, service=service))
+            found.append(Match(state, reason, service=service, partial=not addresses.issubset(service.addresses)))
         return found
+
+    def covered_parts(self, rule, addresses):
+        """The parts of these addresses that the rule's destinations cover, one for each destination."""
+        if rule.destination.is_broad:
+            return [addresses & rule.destination.addresses]
+        parts = (addresses & leaf.addresses for leaf in rule.destination.leaves)
+        return [part for part in parts if part]
 
     def nat_for(self, addresses):
         return self._nat_index.overlapping(addresses)

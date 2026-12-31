@@ -7,7 +7,7 @@ from . import __version__, policy, suppress
 from .collectors import DNS_TYPES, FIREWALL_TYPES, akamai_appsec, akamai_dns, akamai_property
 from .collectors.akamai_client import AkamaiError, create_client
 from .collectors.base import SourceError
-from .correlate import APPSEC, NEEDS_REVIEW, PROPERTY, RESTRICTED, STATUS_PRIORITY, Correlator, to_record
+from .correlate import APPSEC, NEEDS_REVIEW, PROPERTY, STATUS_PRIORITY, Correlator, to_record
 from .models import DnsData, FirewallData, assign_ids
 from .resolver import Resolver
 
@@ -274,7 +274,7 @@ def finish(report, changes, stale):
         "excluded_private_destination_rules": sorted(r["name"] for r in rules if r["excluded_destinations"]),
         "external_destination_rules": sorted(r["name"] for r in rules if r["external_destinations"]),
         "excluded_external_hosts": len(report["excluded_external_hosts"]),
-        "potentially_out_of_scope": statuses.get(RESTRICTED, 0),
+        "potentially_out_of_scope": sum(r["potentially_out_of_scope"] for r in current),
         "needs_review": statuses.get(NEEDS_REVIEW, 0),
     }
     return report

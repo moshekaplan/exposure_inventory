@@ -231,11 +231,9 @@ class NatRule:
 
     def translate(self, addresses):
         """Internal addresses for a public address. One-to-one mappings are resolved exactly."""
-        single = addresses.single()
-        if single and self.original.size() == self.translated.size() and len(self.translated.intervals) == 1:
-            offset = self.original.offset_of(single)
-            if offset is not None:
-                return [self.translated.at(offset)]
+        one_to_one = self.original.size() == self.translated.size()
+        if one_to_one and len(self.original.intervals) == len(self.translated.intervals) == 1:
+            return self.translated.slice_like(addresses & self.original, self.original).to_strings()
         return self.translated.to_strings()
 
     def to_evidence(self):

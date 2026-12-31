@@ -102,17 +102,10 @@ class IPSet:
             return str(_ADDRESS[version](start))
         return None
 
-    def offset_of(self, address):
-        """Position of an address within a single-interval set, or None."""
-        ip = ipaddress.ip_address(address)
-        if len(self.intervals) != 1:
-            return None
-        version, start, end = self.intervals[0]
-        return int(ip) - start if ip.version == version and start <= int(ip) <= end else None
-
-    def at(self, offset):
-        version, start, _ = self.intervals[0]
-        return str(_ADDRESS[version](start + offset))
+    def slice_like(self, part, whole):
+        """Maps `part` of `whole` to the same positions in this set. Both sets must be single intervals."""
+        (version, start, _), (_, base, _) = self.intervals[0], whole.intervals[0]
+        return IPSet((version, start + first - base, start + last - base) for _, first, last in part.intervals)
 
     def to_strings(self):
         output = []

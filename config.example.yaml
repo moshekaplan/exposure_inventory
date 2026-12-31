@@ -34,7 +34,7 @@ akamai:
   enabled: true
   edge_dns: true                    # false if your DNS is not hosted at Akamai
   source: api                       # api | file (saved responses, see examples/demo)
-  edgerc_path: ~/.edgerc
+  edgerc_path: ~/.edgerc            # ~ is your home directory, also on Windows
   edgerc_section: default
   account_switch_key: ""
   zones: []                         # empty = all
@@ -56,6 +56,17 @@ dns:
   hosts: {}                         # fixed answers, e.g. {app.example.com: [198.51.100.7]}
 
 overrides_path: ""                  # owners and notes, e.g. overrides.yaml
+
+# Leaves findings out of the inventory. They stay listed under "Suppressed" in the report.
+suppress: []
+# - rule: Guest wifi*               # name (* and ? are wildcards) or UUID; case-sensitive
+#   device_group: Branches          # optional: only if defined here ('shared' for shared rules)
+#   firewall: plant                 # optional: only on the firewall with this name
+#   reason: Accepted risk, ticket 1234
+# - address: 198.51.100.7           # address, range or CIDR
+#   reason: Honeypot
+# - hostname: "*.test.example.com"  # quotes are needed if it starts with *
+#   reason: Lab systems
 
 output:
   directory: reports

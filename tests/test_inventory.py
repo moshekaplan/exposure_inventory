@@ -1,6 +1,7 @@
 """Correlation, history and reports, mostly through the complete pipeline."""
 
 import json
+import os
 import shutil
 import stat
 
@@ -289,7 +290,8 @@ def test_reports_are_private_and_state_is_protected(demo, capsys):
     config = ["-c", str(demo / "config.yaml")]
     cli.main(config)
     for file in (demo / "reports").iterdir():
-        assert stat.S_IMODE(file.stat().st_mode) == 0o600
+        # Windows has no such permission bits; files inherit access from their folder.
+        assert os.name == "nt" or stat.S_IMODE(file.stat().st_mode) == 0o600
     (demo / "reports" / "state.json").write_text("{")
     assert cli.main(config) == cli.EXIT_ERROR
     assert "state.json" in capsys.readouterr().err

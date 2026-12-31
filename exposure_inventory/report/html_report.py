@@ -116,15 +116,16 @@ def render(report):
     environment.filters.update(anchor=anchor, chain=chain_text)
     digest = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
     evidence = report["evidence"]
-    used = {i for a in report["assets"] for i in a["evidence"]["dns_records"]}
+    everything = report["assets"] + report["suppressed_assets"]
+    used = {i for a in everything for i in a["evidence"]["dns_records"]}
     return environment.get_template("template.html.j2").render(
         report=report,
         evidence=evidence,
         status_labels=STATUS_LABELS,
         kind_labels=KIND_LABELS,
         category_labels=CATEGORY_LABELS,
-        names={a["id"]: a["name"] for a in report["assets"]},
-        search={a["id"]: _search_text(a, evidence) for a in report["assets"]},
+        names={a["id"]: a["name"] for a in everything},
+        search={a["id"]: _search_text(a, evidence) for a in everything},
         dns_records=[r for i, r in evidence["dns_records"].items() if i in used],
         script=Markup(SCRIPT),  # noqa: S704 - a constant without report data
         script_hash=digest,

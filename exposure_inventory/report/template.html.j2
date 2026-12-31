@@ -15,6 +15,30 @@
 <tr><th scope="row">{{ label }}</th><td>{% for id in asset.evidence[kind] %}{% if id in evidence[kind] %}<a href="#{{ id }}">{{ evidence[kind][id][field] }}</a>{% else %}{{ id }} (from an earlier run){% endif %}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
 {% endif %}
 {% endmacro %}
+{% macro asset_details(asset) %}
+<details id="{{ asset.id|anchor }}" {{ "data-asset" if not asset.get("suppressed_by") }} data-status="{{ asset.status }}" data-kind="{{ asset.kind }}" data-search="{{ search[asset.id] }}">
+<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b> <span class="muted">{{ kind_labels[asset.kind] }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span></summary>
+<table>
+<tr><th scope="row">Why</th><td><ul>{% for path in asset.paths %}<li>{{ status(path.status) }} <b>{{ path.route }}:</b> {{ path.reason }}</li>{% endfor %}</ul></td></tr>
+{{ row('Suppressed by', asset.get('suppressed_by')) }}
+{{ row('Addresses', asset.addresses) }}
+{{ row('Internal systems (NAT)', asset.internal_systems) }}
+{% if asset.dns_chain %}<tr><th scope="row">DNS chain</th><td>{{ ([asset.name] + asset.dns_chain)|join(' → ') }}</td></tr>{% endif %}
+{{ row('Owner', asset.owner) }}{{ row('Notes', asset.notes) }}{{ row('Roles', asset.roles) }}{{ row('Tags', asset.tags) }}
+<tr><th scope="row">Seen</th><td>First {{ asset.first_seen }}, last {{ asset.last_seen }}; found by {{ asset.discovered_by|join(', ') }}</td></tr>
+{% if asset.related_assets %}<tr><th scope="row">Related assets</th><td>{% for id in asset.related_assets %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
+{% if asset.evidence.firewall_rules %}<tr><th scope="row">Firewall rules</th><td><ul>{% for item in asset.evidence.firewall_rules %}
+<li>{% if item.id in evidence.firewall_rules %}<a href="#{{ item.id }}">{{ evidence.firewall_rules[item.id].name }}</a>{% else %}{{ item.id }} (from an earlier run){% endif %}{% for chain in item.matched_through %}<br><span class="muted">destination: {{ chain|chain }}</span>{% endfor %}</li>{% endfor %}</ul></td></tr>{% endif %}
+{% if asset.get('suppressed_rules') and not asset.get('suppressed_by') %}<tr><th scope="row">Suppressed rules (ignored)</th><td>{% for id in asset.suppressed_rules %}{% if id in evidence.firewall_rules %}<a href="#{{ id }}">{{ evidence.firewall_rules[id].name }}</a>{% else %}{{ id }} (from an earlier run){% endif %}{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
+{{ refs('NAT rules', 'nat_rules', asset, 'name') }}
+{{ refs('Firewall services', 'firewall_services', asset, 'service') }}
+{{ refs('DNS records', 'dns_records', asset, 'name') }}
+{{ refs('Akamai properties', 'akamai_properties', asset, 'name') }}
+{{ refs('Akamai security', 'akamai_waf', asset, 'config_name') }}
+{{ refs('Network lists', 'network_lists', asset, 'name') }}
+</table>
+</details>
+{% endmacro %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -60,6 +84,7 @@ summary { cursor: pointer; overflow-wrap: anywhere; } details[open] > summary { 
 </div>
 <p>{{ report.summary.assets }} assets. {{ report.summary.matching_firewall_rules }} firewall rules allow sources outside RFC1918 and the trusted range.
 Hostnames and the addresses behind them are listed as separate, linked assets.
+{% if report.summary.suppressed_assets or report.summary.suppressed_firewall_rules %}<a href="#suppressed">{{ report.summary.suppressed_assets }} asset(s) and {{ report.summary.suppressed_firewall_rules }} firewall rule(s) are suppressed</a> and not counted.{% endif %}
 {% if report.summary.excluded_private_partner_rules %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}
 {% if report.summary.excluded_private_destination_rules %}{{ report.summary.excluded_private_destination_rules|length }} rule(s) allow internet sources to private addresses, which the internet cannot route to; those destinations were excluded: {% for rule in evidence.firewall_rules.values() if rule.excluded_destinations %}<a href="#{{ rule.id }}">{{ rule.name }}</a>{{ ', ' if not loop.last }}{% endfor %}. They may be mistakes or leftovers.{% endif %}</p>
 
@@ -87,35 +112,29 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 <span id="count" class="muted" aria-live="polite"></span>
 </div>
 {% for asset in report.assets %}
-<details id="{{ asset.id|anchor }}" data-asset data-status="{{ asset.status }}" data-kind="{{ asset.kind }}" data-search="{{ search[asset.id] }}">
-<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b> <span class="muted">{{ kind_labels[asset.kind] }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span></summary>
-<table>
-<tr><th scope="row">Why</th><td><ul>{% for path in asset.paths %}<li>{{ status(path.status) }} <b>{{ path.route }}:</b> {{ path.reason }}</li>{% endfor %}</ul></td></tr>
-{{ row('Addresses', asset.addresses) }}
-{{ row('Internal systems (NAT)', asset.internal_systems) }}
-{% if asset.dns_chain %}<tr><th scope="row">DNS chain</th><td>{{ ([asset.name] + asset.dns_chain)|join(' → ') }}</td></tr>{% endif %}
-{{ row('Owner', asset.owner) }}{{ row('Notes', asset.notes) }}{{ row('Roles', asset.roles) }}{{ row('Tags', asset.tags) }}
-<tr><th scope="row">Seen</th><td>First {{ asset.first_seen }}, last {{ asset.last_seen }}; found by {{ asset.discovered_by|join(', ') }}</td></tr>
-{% if asset.related_assets %}<tr><th scope="row">Related assets</th><td>{% for id in asset.related_assets %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
-{% if asset.evidence.firewall_rules %}<tr><th scope="row">Firewall rules</th><td><ul>{% for item in asset.evidence.firewall_rules %}
-<li>{% if item.id in evidence.firewall_rules %}<a href="#{{ item.id }}">{{ evidence.firewall_rules[item.id].name }}</a>{% else %}{{ item.id }} (from an earlier run){% endif %}{% for chain in item.matched_through %}<br><span class="muted">destination: {{ chain|chain }}</span>{% endfor %}</li>{% endfor %}</ul></td></tr>{% endif %}
-{{ refs('NAT rules', 'nat_rules', asset, 'name') }}
-{{ refs('Firewall services', 'firewall_services', asset, 'service') }}
-{{ refs('DNS records', 'dns_records', asset, 'name') }}
-{{ refs('Akamai properties', 'akamai_properties', asset, 'name') }}
-{{ refs('Akamai security', 'akamai_waf', asset, 'config_name') }}
-{{ refs('Network lists', 'network_lists', asset, 'name') }}
-</table>
-</details>
+{{ asset_details(asset) }}
 {% else %}<p>No assets were found.</p>
 {% endfor %}
+
+{% if report.suppressions or report.suppressed_assets %}
+<h2 id="suppressed">Suppressed</h2>
+<p>The configuration leaves these out of the inventory and its counts. The status shown is the one they would have.</p>
+<table><thead><tr><th>Suppression</th><th>Reason</th><th>Matches</th></tr></thead><tbody>
+{% for item in report.suppressions %}
+<tr><td>{{ item.label }}</td><td>{{ item.reason or 'none given' }}</td><td>{% for id in item.matched %}{% if id in evidence.firewall_rules %}<a href="#{{ id }}">{{ evidence.firewall_rules[id].name }}</a>{% else %}{{ asset_link(id) }}{% endif %}{{ ', ' if not loop.last }}{% else %}<em class="warn">nothing</em>{% endfor %}</td></tr>
+{% endfor %}
+</tbody></table>
+{% for asset in report.suppressed_assets %}
+{{ asset_details(asset) }}
+{% endfor %}
+{% endif %}
 
 <h2 id="evidence">Evidence and reverse lookup</h2>
 <p>Each entry shows its source and the assets that depend on it.</p>
 
 <h3>Firewall rules ({{ evidence.firewall_rules|length }})</h3>
 {% for rule in evidence.firewall_rules.values() %}
-<details id="{{ rule.id }}"><summary><b>{{ rule.name }}</b> <span class="muted">{{ category_labels[rule.category] }}{{ ', but only to unroutable private addresses' if rule.all_destinations_excluded }} &middot; {{ rule.defined_in }} {{ rule.rulebase }}</span></summary>
+<details id="{{ rule.id }}"><summary><b>{{ rule.name }}</b> <span class="muted">{{ category_labels[rule.category] }}{{ ', but only to unroutable private addresses' if rule.all_destinations_excluded }}{{ ' &middot; suppressed'|safe if rule.suppressed_by }} &middot; {{ rule.defined_in }} {{ rule.rulebase }}</span></summary>
 {{ asset_links(rule) }}
 <table>
 {{ row('Location', rule.xpath) }}{{ row('UUID', rule.uuid) }}{{ row('Description', rule.description) }}
@@ -124,7 +143,7 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 {{ expansion('Source', rule.source) }}
 {{ row('Outside sources', rule.external_source_addresses) }}
 {{ expansion('Destination', rule.destination) }}
-{{ row('Excluded (not routable)', rule.excluded_destinations) }}
+{{ row('Excluded (not routable)', rule.excluded_destinations) }}{{ row('Suppressed by', rule.suppressed_by) }}
 {{ row('Applications', rule.applications) }}{{ row('Services', rule.services) }}{{ row('Ports', rule.ports) }}
 {% for key, value in rule.other_conditions.items() %}{{ row(key, value) }}{% endfor %}
 {% if rule.target_firewalls %}{{ row('Target firewalls', ('All except ' if rule.target_firewalls.negated else '') ~ (rule.target_firewalls.devices + rule.target_firewalls.tags)|join(', ')) }}{% endif %}

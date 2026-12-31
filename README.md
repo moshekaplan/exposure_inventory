@@ -13,22 +13,49 @@ Every conclusion links to the rules, records and Akamai configurations behind it
 
 ## Try it
 
+You need Python 3.10 or newer. Run the commands from the project directory.
+
+**Windows** (PowerShell):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\exposure-inventory -c examples\demo\config.yaml
+Invoke-Item examples\demo\reports\inventory-latest.html
+```
+
+**Linux or macOS:**
+
 ```sh
-python3 -m venv .venv && .venv/bin/pip install -e '.[test]'
+python3 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/exposure-inventory -c examples/demo/config.yaml
 ```
 
-The demo uses synthetic data and needs no credentials. Open `examples/demo/reports/inventory-latest.html`.
+The demo uses synthetic data and needs no credentials. The report is `examples/demo/reports/inventory-latest.html`.
+
+There is no need to activate the virtual environment. Below, `exposure-inventory` stands for `.venv\Scripts\exposure-inventory` on Windows and `.venv/bin/exposure-inventory` elsewhere.
 
 ## Set it up
 
 1. Copy `config.example.yaml` to `config.yaml`. Set your zones, trusted ranges and owned ranges.
 2. Export the **running** configuration from Panorama (*Panorama > Setup > Operations > Export named Panorama configuration snapshot*, `running-config.xml`). An export from a single firewall is rejected because it lacks the rules Panorama pushed.
-3. Create an Akamai API client with **read-only** access to Edge DNS, Application Security, Network Lists and Property Manager. Save its credentials in `~/.edgerc` and run `chmod 600 ~/.edgerc`.
+3. Create an Akamai API client with **read-only** access to Edge DNS, Application Security, Network Lists and Property Manager. Save its credentials in `.edgerc` in your home directory (`%USERPROFILE%\.edgerc` on Windows) and restrict access to it:
+   - Windows (PowerShell): `icacls "$HOME\.edgerc" /inheritance:r /grant:r "${env:USERNAME}:F"`
+   - Linux or macOS: `chmod 600 ~/.edgerc`
 4. Add your Site Shield ranges to `akamai.origin_access_ranges`. Without them, origins that admit only Akamai are reported as directly exposed.
 5. Run `exposure-inventory -c config.yaml --check-config`, then `exposure-inventory -c config.yaml -v`.
 
-To read from Panorama directly, set `source: api` and `api_host`, and put the key of a read-only administrator in the `PANORAMA_API_KEY` environment variable. TLS certificates are always verified.
+To read from Panorama directly, set `source: api` and `api_host`, and put the key of a read-only administrator in the `PANORAMA_API_KEY` environment variable. TLS certificates are always verified. To set the key for the current session:
+
+```powershell
+$env:PANORAMA_API_KEY = Read-Host "API key"    # Windows (PowerShell)
+```
+
+```sh
+read -rs PANORAMA_API_KEY && export PANORAMA_API_KEY    # Linux or macOS
+```
+
+**Windows paths in `config.yaml`:** write `C:/exports/running-config.xml`, or use single quotes: `'C:\exports\running-config.xml'`. In double quotes, YAML treats backslashes as escape characters. Relative paths start from the directory of the configuration file.
 
 ### Several firewalls or DNS providers
 
@@ -54,13 +81,28 @@ To support another firewall vendor or DNS provider, see [docs/ADDING_SOURCES.md]
 
 ## Keep it current
 
-Schedule the tool, for example with cron:
+Schedule the tool to run daily.
+
+**Windows** (Task Scheduler, from PowerShell; adjust the directory):
+
+```powershell
+$dir = "C:\exposure_inventory"
+$action = New-ScheduledTaskAction -Execute "$dir\.venv\Scripts\exposure-inventory.exe" -Argument "-c config.yaml" -WorkingDirectory $dir
+$trigger = New-ScheduledTaskTrigger -Daily -At 6am
+Register-ScheduledTask -TaskName "Exposure inventory" -Action $action -Trigger $trigger
+```
+
+This runs only while you are logged on. To change that, select *Run whether user is logged on or not* in the task's properties. The task must run as the user whose home directory holds `.edgerc`. It does not see variables set with `$env:`; if you use the Panorama API, set `PANORAMA_API_KEY` as a user environment variable. Windows stores it unencrypted in that user's registry.
+
+**Linux** (cron):
 
 ```cron
 0 6 * * * cd /opt/exposure_inventory && .venv/bin/exposure-inventory -c config.yaml
 ```
 
 With `source: file`, the firewall data is only as fresh as the last export. Each run compares itself with the previous one and reports new, changed and removed assets. `reports/state.json` holds the first- and last-seen dates, so back it up. Old timestamped reports are not deleted automatically.
+
+The exit code is in `$LASTEXITCODE` in PowerShell, in *Last Run Result* in Task Scheduler, and in `$?` in Linux shells.
 
 | Exit code | Meaning |
 |---|---|
@@ -104,6 +146,33 @@ Set `overrides_path` to a file that adds owners and notes to assets:
   notes: Reviewed 2026-01
 ```
 
+### Suppress findings
+
+List rules, addresses or hostnames under `suppress` to leave them out of the inventory:
+
+```yaml
+suppress:
+  - rule: Guest wifi*                # name (* and ? are wildcards) or UUID
+    device_group: Branches           # optional, as is 'firewall'
+    reason: Accepted risk, ticket 1234
+  - address: 198.51.100.7            # address, range or CIDR
+    reason: Honeypot
+  - hostname: "*.test.example.com"
+    reason: Lab systems
+```
+
+| Entry | What is suppressed |
+|---|---|
+| `rule` | The rule is ignored. Systems reported only because of it are suppressed; systems with another exposure stay, judged on that alone. |
+| `address` | Addresses and firewall services inside the range, and hostnames that point only there. Hostnames served through Akamai stay. |
+| `hostname` | The hostname only. Its addresses are separate assets; suppress them too if needed. |
+
+Nothing is deleted. The report lists every suppression with its reason and what it matched, and the JSON has the systems under `suppressed_assets`. They are not counted and never become `restricted` because of a suppression. Entries that match nothing cause a warning.
+
+### DNS lookups
+
+Live DNS is used only for names that can affect the result: FQDN objects in enabled rules that apply to an external or partner zone, and hostnames, alias targets and Akamai origins that your DNS sources do not answer. Each name is looked up once per run, 16 at a time. The JSON report lists every lookup under `evidence.dns_lookups`. Names listed in `dns.hosts` are never looked up.
+
 ## Limits
 
 - Panorama shows what was committed, not necessarily what was pushed. Rules created locally on a firewall are not visible.
@@ -113,11 +182,23 @@ Set `overrides_path` to a file that adds owners and notes to assets:
 - Subdomains delegated to a provider that is not a configured DNS source are reported as warnings.
 - This is configuration analysis. It does not scan or connect to the systems it finds.
 
-Reports describe your attack surface. They are written with owner-only permissions; store and share them accordingly.
+Reports describe your attack surface. On Linux and macOS they are written with owner-only permissions. On Windows, do not rely on that: keep the output directory in a folder that only the right people can open.
 
 ## Development
 
-Run the same checks as CI:
+Run the same checks as CI.
+
+**Windows** (PowerShell):
+
+```powershell
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\ruff check .
+.venv\Scripts\ruff format --check .
+.venv\Scripts\mypy
+.venv\Scripts\python -m pytest --cov
+```
+
+**Linux or macOS:**
 
 ```sh
 .venv/bin/pip install -e '.[dev]'

@@ -73,15 +73,6 @@ class AddressExpander:
         self._resolver = resolver
         self._cache = {}
 
-    def fqdns(self):
-        """Every FQDN defined in the configuration, so lookups can be done in parallel."""
-        names = []
-        for scope in ["shared"] + self._scopes.device_groups:
-            for _, entry in self._scopes.visible(scope, "address").values():
-                if text(entry, "fqdn"):
-                    names.append(text(entry, "fqdn"))
-        return names
-
     def expand(self, scope, name):
         """Returns the leaves for a rule member, as seen from a device group."""
         key = (scope, name)

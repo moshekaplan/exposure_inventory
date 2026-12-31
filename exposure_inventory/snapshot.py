@@ -48,7 +48,8 @@ def save(path, state):
 
 
 def _rule_ids(record):
-    return sorted(r["id"] for r in record["evidence"]["firewall_rules"])
+    """Includes suppressed rules, because suppressing a rule does not change the firewall."""
+    return sorted({r["id"] for r in record["evidence"]["firewall_rules"]} | set(record.get("suppressed_rules", [])))
 
 
 def apply(records, state, now, incomplete_sources):
@@ -56,6 +57,7 @@ def apply(records, state, now, incomplete_sources):
 
     Returns (new state, changes, stale records). An asset that is missing while one of the sources
     that reported it was incomplete is kept as stale, because its absence proves nothing.
+    Suppressed assets keep their history, but only starting or ending a suppression is a change.
     """
     previous = state["assets"]
     baseline = state["last_run"] is None
@@ -68,12 +70,18 @@ def apply(records, state, now, incomplete_sources):
         record["first_seen"] = old["first_seen"] if old else now
         record["last_seen"] = now
         record["presence"] = "current"
-        if not baseline and (old is None or reappeared):
+        hidden = record.get("suppressed_by", [])
+        hidden_before = old["record"].get("suppressed_by", []) if old else []
+        if hidden and (old is None or reappeared or hidden_before):
+            pass
+        elif not baseline and (old is None or reappeared):
             changes["new"].append({"id": record["id"], "status": record["status"], "reappeared": reappeared})
         elif old and not reappeared:
             details = {
                 f: {"before": old["record"][f], "after": record[f]} for f in TRACKED if old["record"][f] != record[f]
             }
+            if bool(hidden) != bool(hidden_before):
+                details["suppressed_by"] = {"before": hidden_before, "after": hidden}
             before, after = _rule_ids(old["record"]), _rule_ids(record)
             if before != after:
                 details["firewall_rules"] = {
@@ -95,7 +103,8 @@ def apply(records, state, now, incomplete_sources):
             current[asset_id] = old
         else:
             current[asset_id] = {**old, "removed_at": now}
-            changes["removed"].append(
-                {"id": asset_id, "status": old["record"]["status"], "last_seen": old["last_seen"]}
-            )
+            if not old["record"].get("suppressed_by"):
+                changes["removed"].append(
+                    {"id": asset_id, "status": old["record"]["status"], "last_seen": old["last_seen"]}
+                )
     return {"version": STATE_VERSION, "last_run": now, "assets": current}, changes, stale

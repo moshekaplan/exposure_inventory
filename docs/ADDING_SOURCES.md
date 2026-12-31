@@ -32,7 +32,7 @@ Return every zone and record set, with names and zones in lower case and without
 def collect(options, settings, resolver):  # -> FirewallData
 ```
 
-`settings` has the configured zones. Use `resolver` for hostnames in rules, so lookups are cached and recorded.
+`settings` has the configured zones. Use `resolver` for hostnames in rules, so lookups are cached and recorded. Lookups are slow: skip them for rules that are disabled or for which `settings.zone_roles(from_zones)` is empty, and give those a `Leaf` with `unresolved` set. Pass the remaining names to `resolver.prefetch()` first, which looks them up in parallel.
 
 Get these right, because the analysis relies on them:
 

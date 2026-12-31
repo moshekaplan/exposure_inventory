@@ -1,6 +1,6 @@
 """Translates Panorama security and NAT rules into the vendor-neutral model."""
 
-from ...models import ALLOW, ANY, DENY, NatRule, ParsedRule, Policy, Side, chain_to_list
+from ...models import ALLOW, ANY, DENY, Leaf, NatRule, ParsedRule, Policy, Side, chain_to_list
 from .scopes import members, text
 
 ACTIONS = {
@@ -15,10 +15,11 @@ DEFAULT_RULES = "default-security-rules"
 
 
 class RuleReader:
-    def __init__(self, scopes, addresses, services):
+    def __init__(self, scopes, addresses, services, settings):
         self._scopes = scopes
         self._addresses = addresses
         self._services = services
+        self._settings = settings
 
     def _entries(self, device_group, rule_kind):
         """Rules in evaluation order: pre-rules from the top down, post-rules from the bottom up."""
@@ -41,8 +42,12 @@ class RuleReader:
                     yield scope, DEFAULT_RULES, entry
                     break
 
-    def _side(self, scope, names, negated=False):
+    def _side(self, scope, names, negated=False, needed=True):
         names = names or [ANY]
+        if not needed:
+            # Expanding hostnames takes slow DNS lookups, and the analysis skips these rules anyway.
+            reason = "Not expanded, as the rule is disabled or does not apply to an outside zone"
+            return Side(names, tuple(Leaf("not-expanded", name, unresolved=reason) for name in names), negated)
         leaves = {leaf: None for name in names for leaf in self._addresses.expand(scope, name)}
         return Side(names, tuple(leaves), negated)
 
@@ -84,14 +89,18 @@ class RuleReader:
             "negated": text(entry, "target/negate") == "yes",
         }
         services = field("service")
+        enabled = text(entry, "disabled") != "yes"
+        needed = enabled and bool(self._settings.zone_roles(field("from")))
         return ParsedRule(
             name=name,
             action=ACTIONS[text(entry, "action")],
-            enabled=text(entry, "disabled") != "yes",
+            enabled=enabled,
             from_zones=field("from"),
             to_zones=field("to"),
-            source=self._side(device_group, field("source"), text(entry, "negate-source") == "yes"),
-            destination=self._side(device_group, field("destination"), text(entry, "negate-destination") == "yes"),
+            source=self._side(device_group, field("source"), text(entry, "negate-source") == "yes", needed),
+            destination=self._side(
+                device_group, field("destination"), text(entry, "negate-destination") == "yes", needed
+            ),
             applications=field("application"),
             services=services,
             ports=self._services.expand(device_group, services),
@@ -107,7 +116,7 @@ class RuleReader:
         )
 
     def nat_rules(self):
-        """NAT rules that map a destination to another system."""
+        """NAT rules that map a destination to another system, for traffic from outside zones."""
         found = {}
         for device_group in self._scopes.selected:
             for scope, phase, entry in self._entries(device_group, "nat"):
@@ -140,11 +149,13 @@ class RuleReader:
 
         for tag in ("destination-translation", "dynamic-destination-translation"):
             target = text(entry, f"{tag}/translated-address")
-            if target:
+            if target and self._settings.zone_roles(members(entry, "from")):
                 port = text(entry, f"{tag}/translated-port")
                 yield build(tag, members(entry, "from"), members(entry, "destination"), [target], port)
         static = entry.find("./source-translation/static-ip")
-        if static is not None and text(static, "bi-directional") == "yes" and text(static, "translated-address"):
+        if static is None or text(static, "bi-directional") != "yes" or not text(static, "translated-address"):
+            return
+        if self._settings.zone_roles(members(entry, "to")):
             # The implied reverse rule applies to traffic that arrives from the destination zone.
             public = [text(static, "translated-address")]
             yield build("bi-directional source NAT", members(entry, "to"), public, members(entry, "source"))

@@ -23,6 +23,18 @@ class Resolution:
     detail: str = ""
 
 
+class LookupRecorder:
+    """Stands in for a resolver to find out which names are needed, so they can be looked up in parallel."""
+
+    def __init__(self):
+        self.names = set()
+
+    def resolve(self, name):
+        name = normalize(name)
+        self.names.add(name)
+        return Resolution(name, "not_found")
+
+
 class Resolver:
     """Looks up A and AAAA records. `hosts` entries take the place of live DNS."""
 
@@ -76,6 +88,8 @@ class Resolver:
                 break
             except (dns.exception.DNSException, OSError, ValueError) as exc:
                 errors.append(f"{record_type}: {type(exc).__name__}")
+                if isinstance(exc, dns.exception.Timeout):
+                    break  # The other type would most likely time out too.
                 continue
             for rrset in answer.response.answer:
                 for record in rrset:

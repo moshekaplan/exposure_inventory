@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from .models import HOST_TYPES
 from .netset import IPSet
-from .resolver import normalize
+from .resolver import LookupRecorder, normalize
 
 EDGE_SUFFIXES = (
     ".edgekey.net",
@@ -56,11 +56,12 @@ class DnsView:
         return []
 
     def prefetch(self, names):
-        """Resolves everything that will need live DNS in parallel."""
-        targets = {normalize(n) for n in names}
-        for records in self._records.values():
-            targets.update(normalize(v) for r in records if r.type == "CNAME" for v in r.values)
-        self._resolver.prefetch(t for t in targets if not self.records_for(t) and not is_edge(t) and "*" not in t)
+        """Looks up in parallel what these names need from live DNS, and nothing else."""
+        recorder = LookupRecorder()
+        trial = DnsView(self._records, recorder)
+        for name in names:
+            trial.lookup(name)
+        self._resolver.prefetch(recorder.names)
 
     def lookup(self, name):
         name = normalize(name)

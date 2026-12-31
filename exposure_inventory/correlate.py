@@ -58,8 +58,20 @@ class Asset:
 
 
 class Correlator:
-    def __init__(self, config, firewalls, records, properties, appsec, resolver, firewalls_complete, appsec_complete):
-        self.fw = fw.FirewallView(firewalls, config)
+    def __init__(
+        self,
+        config,
+        firewalls,
+        records,
+        properties,
+        appsec,
+        resolver,
+        firewalls_complete,
+        appsec_complete,
+        ignored_rules=frozenset(),
+    ):
+        self.fw = fw.FirewallView(firewalls, config, ignored_rules)
+        self._rules = [rule for rule in self.fw.rules if rule.id not in ignored_rules]
         self._firewalls_complete = firewalls_complete
         self._appsec_complete = appsec_complete
         self._records, self.property_data, self.appsec = records, properties, appsec
@@ -107,7 +119,7 @@ class Correlator:
                 names.setdefault(host, set()).add(PROPERTY)
         for protection in self.appsec.protections:
             names.setdefault(protection.hostname, set()).add(APPSEC)
-        for rule in self.fw.rules:
+        for rule in self._rules:
             if rule.category in (PRIVATE_ONLY, PRIVATE_PARTNER_ONLY) or rule.destination.negated:
                 continue
             for leaf in rule.destination.leaves:
@@ -200,6 +212,8 @@ class Correlator:
         elif state in (fw.PRIVATE, fw.UNROUTABLE):
             for reason in reasons:
                 asset.path(NO_EXPOSURE, route, reason)
+        elif self.fw.only_suppressed(addresses):
+            asset.path(NO_EXPOSURE, route, "Only suppressed firewall rules cover this address")
         elif addresses.issubset(NOT_INTERNET_ROUTABLE):
             asset.path(NO_EXPOSURE, route, "Private address that the internet cannot reach")
         elif addresses.overlaps(self.fw.behind):
@@ -287,7 +301,7 @@ class Correlator:
             unknown.append(f"{label}: firewall configuration is not completely available")
         elif state == fw.REVIEW:
             unknown += [f"{label}: {m.reason}" for m in matches if m.state == state]
-        elif state in (fw.PRIVATE, fw.UNROUTABLE, fw.NONE):
+        elif state in (fw.PRIVATE, fw.UNROUTABLE, fw.NONE) and not self.fw.only_suppressed(addresses):
             where = (
                 "no firewall rule was found that lets Akamai reach it"
                 if addresses.overlaps(self.fw.behind) or addresses.issubset(NOT_INTERNET_ROUTABLE)
@@ -308,7 +322,7 @@ class Correlator:
         return asset
 
     def _rule_destinations(self):
-        for rule in self.fw.rules:
+        for rule in self._rules:
             if rule.category in (PRIVATE_ONLY, PRIVATE_PARTNER_ONLY):
                 continue
             if rule.destination.is_broad:

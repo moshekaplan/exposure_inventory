@@ -9,6 +9,7 @@ import yaml
 from .collectors import DNS_TYPES, FIREWALL_TYPES
 from .collectors.base import path_option
 from .netset import IPSet
+from .suppress import ADDRESS, KINDS, RULE, Suppression
 
 
 class ConfigError(Exception):
@@ -99,6 +100,7 @@ class Config:
     trusted_public_ranges: list
     owned_public_ranges: list
     overrides: list = field(default_factory=list)
+    suppressions: list = field(default_factory=list)
 
     @property
     def trusted(self):
@@ -228,6 +230,37 @@ def load_overrides(path):
     return entries
 
 
+def _suppressions(raw, firewalls):
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ConfigError("'suppress' must be a list")
+    result = []
+    for number, entry in enumerate(raw):
+        where = f"suppress[{number}]"
+        if not isinstance(entry, dict) or len(set(entry) & set(KINDS)) != 1:
+            raise ConfigError(f"'{where}' needs exactly one of: {', '.join(KINDS)}")
+        kind = next(k for k in KINDS if k in entry)
+        allowed = {kind, "reason"} | ({"firewall", "device_group"} if kind == RULE else set())
+        unknown = sorted(map(str, set(entry) - allowed))
+        if unknown:
+            raise ConfigError(f"Unknown setting(s) in '{where}': {', '.join(unknown)}")
+        for key, value in entry.items():
+            if not isinstance(value, str) or not value.strip():
+                raise ConfigError(f"'{where}.{key}' must be text; put numbers in quotes")
+        if kind == ADDRESS:
+            _ranges(f"{where}.{kind}", [entry[kind]])
+        elif not entry[kind].strip("*?. "):
+            raise ConfigError(f"'{where}.{kind}' would match everything")
+        if "firewall" in entry and entry["firewall"] not in [f.name for f in firewalls]:
+            raise ConfigError(f"'{where}.firewall' is not the 'name' of a configured firewall")
+        options = {k: v for k, v in entry.items() if k != kind}
+        suppression = Suppression(kind, entry[kind].strip(), **options)
+        if suppression not in result:
+            result.append(suppression)
+    return result
+
+
 def load_config(path):
     path = Path(path)
     try:
@@ -244,6 +277,7 @@ def load_config(path):
         "dns_sources",
         "output",
         "overrides_path",
+        "suppress",
         "trusted_public_ranges",
         "owned_public_ranges",
     }
@@ -275,6 +309,7 @@ def load_config(path):
         output=_section(OutputConfig, "output", raw.get("output")),
         trusted_public_ranges=_ranges("trusted_public_ranges", raw.get("trusted_public_ranges")),
         owned_public_ranges=_ranges("owned_public_ranges", raw.get("owned_public_ranges")),
+        suppressions=_suppressions(raw.get("suppress"), firewalls),
     )
 
     if config.akamai.source not in ("api", "file"):

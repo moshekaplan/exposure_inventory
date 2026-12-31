@@ -38,8 +38,9 @@ def worst(states):
 
 
 class FirewallView:
-    def __init__(self, firewalls, config):
-        """`firewalls` holds (FirewallSettings, FirewallData) tuples."""
+    def __init__(self, firewalls, config, ignored=frozenset()):
+        """`firewalls` holds (FirewallSettings, FirewallData) tuples, `ignored` the IDs of suppressed rules."""
+        self._ignored = ignored
         self.rules = [rule for _, data in firewalls for rule in data.rules]
         self.nat_rules = [nat for _, data in firewalls for nat in data.nat_rules]
         self.services = [service for _, data in firewalls for service in data.device_services]
@@ -156,8 +157,19 @@ class FirewallView:
         return TRUSTED, f"{service.service} on {where} accepts only the trusted range"
 
     def matches(self, addresses):
+        return self._matches(addresses)[0]
+
+    def only_suppressed(self, addresses):
+        """True if rules cover these addresses, but all of them are suppressed."""
+        kept, ignored = self._matches(addresses)
+        return bool(ignored) and not kept
+
+    def _matches(self, addresses):
         if addresses not in self._cache:
-            self._cache[addresses] = self._find(addresses)
+            kept, ignored = [], []
+            for match in self._find(addresses):
+                (ignored if match.rule and match.rule.id in self._ignored else kept).append(match)
+            self._cache[addresses] = kept, ignored
         return self._cache[addresses]
 
     def _find(self, addresses):

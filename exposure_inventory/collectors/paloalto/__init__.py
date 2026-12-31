@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 from ...models import FirewallData
+from ...resolver import LookupRecorder
 from ..base import path_option
 from . import device_services, loader
 from .loader import FirewallConfigError
@@ -35,14 +36,22 @@ class PanoramaOptions:
 def collect(options, settings, resolver):
     root, details = loader.load(options)
     scopes = Scopes(root, options.device_groups, options.ancestor_objects_take_precedence)
-    addresses = AddressExpander(scopes, resolver)
-    resolver.prefetch(addresses.fqdns())
-    reader = RuleReader(scopes, addresses, ServiceExpander(scopes))
+
+    def read_rules(resolver):
+        reader = RuleReader(scopes, AddressExpander(scopes, resolver), ServiceExpander(scopes), settings)
+        return reader.policies(), reader.nat_rules()
+
+    # A trial run finds the hostnames that matter, so that only those are looked up, in parallel.
+    recorder = LookupRecorder()
+    policies, nat_rules = read_rules(recorder)
+    if recorder.names:
+        resolver.prefetch(recorder.names)
+        policies, nat_rules = read_rules(resolver)
     warnings = scopes.warnings
     private_paths, unchecked = device_services.private_paths(root, set(settings.external_zones))
     return FirewallData(
-        policies=reader.policies(),
-        nat_rules=reader.nat_rules(),
+        policies=policies,
+        nat_rules=nat_rules,
         device_services=device_services.collect(root, set(settings.zones), warnings),
         private_paths=private_paths,
         unchecked_zones=unchecked,

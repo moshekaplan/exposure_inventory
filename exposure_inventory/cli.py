@@ -78,6 +78,10 @@ def execute(config, **overrides):
     print(f"{summary['assets']} assets from {summary['matching_firewall_rules']} matching firewall rules")
     for status, count in summary["by_status"].items():
         print(f"  {status:20} {count}")
+    if summary["suppressed_assets"] or summary["suppressed_firewall_rules"]:
+        print(
+            f"Suppressed: {summary['suppressed_assets']} assets, {summary['suppressed_firewall_rules']} firewall rules"
+        )
     if not changes["baseline"]:
         print(
             f"Changes: {len(changes['new'])} new, {len(changes['changed'])} changed, {len(changes['removed'])} removed"

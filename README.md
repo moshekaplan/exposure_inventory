@@ -131,7 +131,7 @@ If a source fails, assets that depended on it and are missing from the run are k
 
 The HTML report hides `restricted` systems at first. To see them, select the *Restricted* count at the top or change the status filter. The JSON report always has them.
 
-A hostname that Akamai restricts is still `exposed_direct` if its origin can be reached without Akamai. An address is listed under the hostnames that point to it, not as an entry of its own. It gets its own entry if no hostname is known for it, or for a range, if part of it has none. Hostnames that share an address are listed separately, because Akamai can treat them differently, so counts are not a count of physical systems.
+A hostname that Akamai restricts is still `exposed_direct` if its origin can be reached without Akamai. An address is listed under the hostnames that point to it, not as an entry of its own. It gets its own entry if no hostname is known for it, or for a range, if part of it has none. Akamai's own names, such as `x.akadns.net` or `x.edgekey.net`, are likewise listed under the websites that use them. Hostnames that share an address are listed separately, because Akamai can treat them differently, so counts are not a count of physical systems.
 
 ### Which rules match
 
@@ -165,6 +165,17 @@ Only systems in RFC1918 or your `owned_public_ranges` are reported. The trusted 
 Some hostnames stay even if they lead elsewhere: those served through Akamai, and those that do not resolve, which may be open to takeover. The report lists everything left out under "Not your systems". Check it once for a range you forgot to configure.
 
 Nothing is left out if `owned_public_ranges` is empty or a firewall could not be read. Set `exclude_external_systems: false` to include systems hosted elsewhere.
+
+### Sites that only redirect
+
+A site is left out if Akamai answers every outside visitor with a redirect to another site, such as `old.site.com` to `www.site.com`. The report lists these under "Sites that only redirect", with the rule responsible. The redirect can apply to:
+
+- **everyone**
+- **everyone outside the trusted range**, by a client IP condition. If the origin can be reached without Akamai, or that cannot be ruled out, the site stays in the inventory.
+
+The redirect must certainly cover all outsiders and all paths, so these do not count: redirects to the same site (such as HTTP to HTTPS), for some paths only, or with conditions the tool does not know. Redirects made by an Edge Redirector policy, an EdgeWorker or the origin itself are not visible to the tool; use `suppress` for those. A site's DNS must point to Akamai.
+
+Set `akamai.exclude_redirecting_sites: false` to keep these sites.
 
 ### Private destinations
 

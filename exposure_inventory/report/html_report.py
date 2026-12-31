@@ -116,6 +116,11 @@ def service_summary(asset, limit=4):
     return "; ".join(texts + more) + EFFECT_LABELS[worst[0]["effect"]] if worst else ""
 
 
+def aliases(asset):
+    """Hostnames listed as part of this asset."""
+    return [i.removeprefix("host:") for i in asset.get("grouped", []) if i.startswith("host:")]
+
+
 def _search_text(asset, evidence):
     words = [
         asset["name"],
@@ -126,6 +131,7 @@ def _search_text(asset, evidence):
         *asset["tags"],
         *asset["roles"],
         *asset["dns_chain"],
+        *aliases(asset),
         *(s["text"] for s in asset.get("exposed_services", [])),
     ]
     words += [evidence["firewall_rules"].get(r["id"], {}).get("name", "") for r in asset["evidence"]["firewall_rules"]]
@@ -138,12 +144,13 @@ def render(report):
     environment = Environment(
         loader=FileSystemLoader(HERE), autoescape=True, undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True
     )
-    environment.filters.update(anchor=anchor, chain=chain_text, service_summary=service_summary)
+    environment.filters.update(anchor=anchor, chain=chain_text, service_summary=service_summary, aliases=aliases)
     digest = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
     evidence = report["evidence"]
     everything = report["assets"] + report["suppressed_assets"]
     used = {i for a in everything for i in a["evidence"]["dns_records"]}
-    used |= {i for host in report["excluded_external_hosts"] for i in host["dns_records"]}
+    excluded = report["excluded_external_hosts"] + report["excluded_redirects"]
+    used |= {i for host in excluded for i in host["dns_records"]}
     return environment.get_template("template.html.j2").render(
         report=report,
         evidence=evidence,

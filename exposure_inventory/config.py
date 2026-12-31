@@ -70,6 +70,7 @@ class DnsSourceSettings:
 class AkamaiConfig:
     enabled: bool = True
     edge_dns: bool = True
+    exclude_redirecting_sites: bool = True
     source: str = "api"
     data_path: str = path_option()
     edgerc_path: str = path_option("~/.edgerc")

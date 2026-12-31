@@ -38,6 +38,8 @@ exclude_external_systems: true
 akamai:
   enabled: true
   edge_dns: true                    # false if your DNS is not hosted at Akamai
+  # Leave out sites that only redirect outsiders to another site. The report still lists them.
+  exclude_redirecting_sites: true
   source: api                       # api | file (saved responses, see examples/demo)
   edgerc_path: ~/.edgerc            # ~ is your home directory, also on Windows
   edgerc_section: default

@@ -6,6 +6,7 @@ from .models import HOST_TYPES
 from .netset import IPSet
 from .resolver import LookupRecorder, normalize
 
+# Names of the servers that deliver websites.
 EDGE_SUFFIXES = (
     ".edgekey.net",
     ".edgesuite.net",
@@ -13,12 +14,18 @@ EDGE_SUFFIXES = (
     ".akamaized.net",
     ".akamai.net",
     ".akamaihd.net",
-    ".akadns.net",
 )
+# Names of Global Traffic Management, which only answers DNS queries. They can lead to any server.
+GTM_SUFFIX = ".akadns.net"
 
 
 def is_edge(name):
     return name.endswith(EDGE_SUFFIXES)
+
+
+def is_akamai_name(name):
+    """True for names that Akamai assigns, as opposed to a website's own name."""
+    return is_edge(name) or name.endswith(GTM_SUFFIX)
 
 
 @dataclass

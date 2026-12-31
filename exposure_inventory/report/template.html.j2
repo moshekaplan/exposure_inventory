@@ -23,6 +23,7 @@
 {{ row('Suppressed by', asset.get('suppressed_by')) }}
 {% if asset.get('exposed_services') %}<tr><th scope="row">Services exposed</th><td><ul>{% for item in asset.exposed_services %}<li>{{ item.text }}{{ effect_labels[item.effect] }} <span class="muted">{{ item.found_in|join(', ') }}</span></li>{% endfor %}</ul></td></tr>{% endif %}
 {{ row('Addresses', asset.addresses) }}
+{{ row('Includes', asset|aliases) }}
 {{ row('Internal systems (NAT)', asset.internal_systems) }}
 {% if asset.dns_chain %}<tr><th scope="row">DNS chain</th><td>{{ ([asset.name] + asset.dns_chain)|join(' → ') }}</td></tr>{% endif %}
 {{ row('Owner', asset.owner) }}{{ row('Notes', asset.notes) }}{{ row('Roles', asset.roles) }}{{ row('Tags', asset.tags) }}
@@ -88,7 +89,8 @@ Addresses are listed under the hostnames that point to them, and separately only
 {% if report.summary.suppressed_assets or report.summary.suppressed_firewall_rules %}<a href="#suppressed">{{ report.summary.suppressed_assets }} asset(s) and {{ report.summary.suppressed_firewall_rules }} firewall rule(s) are suppressed</a> and not counted.{% endif %}
 {% if report.summary.excluded_private_partner_rules %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}
 {% if report.summary.excluded_private_destination_rules %}{{ report.summary.excluded_private_destination_rules|length }} rule(s) allow internet sources to private addresses, which the internet cannot route to; those destinations were excluded: {% for rule in evidence.firewall_rules.values() if rule.excluded_destinations %}<a href="#{{ rule.id }}">{{ rule.name }}</a>{{ ', ' if not loop.last }}{% endfor %}. They may be mistakes or leftovers.{% endif %}
-{% if report.summary.external_destination_rules or report.excluded_external_hosts %}Destinations outside RFC1918 and your public ranges are not your systems and were left out: <a href="#external">{{ report.summary.external_destination_rules|length }} rule(s) and {{ report.excluded_external_hosts|length }} hostname(s)</a>.{% endif %}</p>
+{% if report.summary.external_destination_rules or report.excluded_external_hosts %}Destinations outside RFC1918 and your public ranges are not your systems and were left out: <a href="#external">{{ report.summary.external_destination_rules|length }} rule(s) and {{ report.excluded_external_hosts|length }} hostname(s)</a>.{% endif %}
+{% if report.excluded_redirects %}<a href="#redirects">{{ report.excluded_redirects|length }} site(s)</a> only redirect outsiders to another site and were left out.{% endif %}</p>
 
 <h2 id="changes">Changes</h2>
 {% set changes = report.changes %}
@@ -140,6 +142,16 @@ Addresses are listed under the hostnames that point to them, and separately only
 {% for rule in evidence.firewall_rules.values() if rule.external_destinations %}<li><a href="#{{ rule.id }}">{{ rule.name }}</a>: {{ rule.external_destinations[:20]|join(', ') }}{{ ', ...' if rule.external_destinations|length > 20 }}</li>{% endfor %}</ul></details>
 <details><summary>Hostnames that point there ({{ report.excluded_external_hosts|length }})</summary><ul>
 {% for host in report.excluded_external_hosts %}<li>{{ ([host.name] + host.dns_chain)|join(' → ') }}: {{ host.addresses|join(', ') }}</li>{% endfor %}</ul></details>
+{% endif %}
+
+{% if report.excluded_redirects %}
+<h2 id="redirects">Sites that only redirect</h2>
+<p>Akamai answers all outside visitors of these with a redirect to another site, without contacting the origin.</p>
+<table><thead><tr><th>Site</th><th>Redirects to</th><th>Applies to</th><th>Akamai property and rule</th></tr></thead><tbody>
+{% for item in report.excluded_redirects %}
+<tr><td>{{ item.name }}</td><td>{{ item.destination }}</td><td>{{ item.audience }}{% if item.note %}<br><em class="warn">{{ item.note }}</em>{% endif %}</td><td><a href="#{{ item.property }}">{{ evidence.akamai_properties[item.property].name }}</a>: {{ item.rule }}</td></tr>
+{% endfor %}
+</tbody></table>
 {% endif %}
 
 <h2 id="evidence">Evidence and reverse lookup</h2>

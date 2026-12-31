@@ -231,6 +231,10 @@ def run(config, now, client=None, resolver=None):
             }
             for name, asset in sorted(complete.excluded_hosts.items())
         ],
+        "excluded_redirects": [
+            {"name": name, **redirect, "dns_records": sorted(asset.records)}
+            for name, (asset, redirect) in sorted(complete.excluded_redirects.items())
+        ],
         "suppressions": [{**vars(s), "label": s.label, "matched": ids} for s, ids in matched.items()],
         "sources": sources,
         "assets": assets,
@@ -278,6 +282,7 @@ def finish(report, changes, stale):
         "excluded_private_destination_rules": sorted(r["name"] for r in rules if r["excluded_destinations"]),
         "external_destination_rules": sorted(r["name"] for r in rules if r["external_destinations"]),
         "excluded_external_hosts": len(report["excluded_external_hosts"]),
+        "excluded_redirects": len(report["excluded_redirects"]),
         "potentially_out_of_scope": sum(r["potentially_out_of_scope"] for r in current),
         "needs_review": statuses.get(NEEDS_REVIEW, 0),
     }

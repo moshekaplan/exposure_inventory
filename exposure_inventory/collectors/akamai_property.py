@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from ..models import evidence_id
 from ..resolver import normalize
+from . import akamai_redirect
 from .akamai_client import AkamaiError
 
 _VARIABLE = re.compile(r"\{\{\s*(?:user\.)?([\w.]+)\s*\}\}")
@@ -21,6 +22,7 @@ class Property:
     hostnames: dict = field(default_factory=dict)
     origins: list = field(default_factory=list)
     ip_conditions: list = field(default_factory=list)
+    redirects: list = field(default_factory=list)
     problems: list = field(default_factory=list)
 
     def to_evidence(self):
@@ -104,6 +106,9 @@ def _load(client, item, prop, includes):
             prop.problems.append(problem)
         else:
             _walk(tree, [], prop, {**variables, **_variables(tree)}, f"include {name}: ")
+    prop.redirects = list(
+        akamai_redirect.find(rules, lambda text: _substitute(text, variables), lambda i: includes.get(i, ("", {}))[:2])
+    )
 
 
 def _fetch_include(client, include_id, scope):
@@ -122,6 +127,10 @@ def _fetch_include(client, include_id, scope):
 
 def _variables(rules):
     return {v.get("name", "").upper(): v.get("value") or "" for v in rules.get("variables", [])}
+
+
+def _substitute(text, variables):
+    return _VARIABLE.sub(lambda m: variables.get(m.group(1).upper(), m.group(0)), text)
 
 
 def _include_ids(rule):
@@ -148,7 +157,7 @@ def _walk(rule, path, prop, variables, prefix):
             prop.origins.append({"rule": location, "type": kind, "hostname": "", "unresolved": ""})
             continue
         configured = options.get("hostname") or ""
-        hostname = _VARIABLE.sub(lambda m: variables.get(m.group(1).upper(), m.group(0)), configured)
+        hostname = _substitute(configured, variables)
         origin = {"rule": location, "type": kind, "hostname": normalize(hostname), "unresolved": ""}
         if hostname != configured:
             origin["configured_as"] = configured

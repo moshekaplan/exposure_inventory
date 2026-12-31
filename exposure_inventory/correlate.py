@@ -4,6 +4,7 @@ from fnmatch import fnmatchcase
 
 from . import firewallview as fw
 from .collectors import akamai_appsec as waf
+from .collectors import akamai_redirect
 from .dnsview import DnsView
 from .models import ANY, HOST_TYPES, chain_to_list
 from .netset import NOT_INTERNET_ROUTABLE, IntervalIndex, IPSet
@@ -81,6 +82,8 @@ class Correlator:
         own_only = config.exclude_external_systems and bool(config.owned_public_ranges) and firewalls_complete
         self.fw = fw.FirewallView(firewalls, config, ignored_rules, own_only)
         self.excluded_hosts = {}
+        self.excluded_redirects = {}
+        self._trusted, self._check_redirects = config.trusted, config.akamai.exclude_redirecting_sites
         self._own_by_rule = set()
         self._rules = [rule for rule in self.fw.rules if rule.id not in ignored_rules]
         self._firewalls_complete = firewalls_complete
@@ -160,9 +163,19 @@ class Correlator:
                         self._fronts.append((addresses, prop))
         self._front_index = IntervalIndex(self._fronts)
 
+    def _redirect(self, host):
+        """The redirect that is all outsiders get from this hostname, or None."""
+        properties = self._properties_for(host) if self._check_redirects else []
+        found = [akamai_redirect.forced(p.redirects, host, self._trusted) for p in properties]
+        return {**found[0], "property": properties[0].id} if found and all(found) else None
+
     def _waf(self, host):
         """Returns (state, reasons, protections) for a hostname, taking the least restrictive."""
         protections = self.appsec.for_host(host)
+        redirect = self._redirect(host)
+        if redirect:
+            reason = f"Akamai redirects {redirect['audience']} to {redirect['destination']} (rule '{redirect['rule']}')"
+            return waf.RESTRICTED, [reason], protections
         if protections:
             state = max((p.state for p in protections), key=waf.SEVERITY.get)
             reasons = [r for p in protections if p.state == state for r in p.reasons]
@@ -204,6 +217,13 @@ class Correlator:
             self._direct(asset, IPSet.parse(address), address)
         if on_akamai:
             self._akamai(asset, view, properties)
+            redirect = self._redirect(name)
+            # If trusted visitors do get the site, an origin that is open to others still matters.
+            harmless = redirect and (redirect["audience"] == akamai_redirect.EVERYONE or asset.status == RESTRICTED)
+            if harmless and view.edge and name not in self._own_by_rule:
+                self.excluded_redirects[name] = (asset, redirect)
+                del self.assets[asset.id]
+                return asset
         if view.problem and not on_akamai:
             asset.path(NEEDS_REVIEW, "dns", view.problem)
         return asset
@@ -274,6 +294,8 @@ class Correlator:
         state, reasons, protections = self._waf(name)
         asset.protections = {p.id: p for p in protections}
         asset.properties = {p.id: p for p in properties}
+        if any(r["behavior"] == "edgeRedirector" and r["enabled"] for p in properties for r in p.redirects):
+            asset.roles.add("uses an Edge Redirector policy, which is not checked")
         if not view.edge:
             asset.roles.add("DNS does not point to Akamai")
 
@@ -528,7 +550,7 @@ def to_record(asset, config):
         "status": status,
         "potentially_out_of_scope": status == RESTRICTED and not asset.has_wider_parts,
         "addresses": asset.addresses.to_strings(),
-        "grouped": sorted(a.id for a in asset.grouped),
+        "grouped": sorted({a.id for a in asset.grouped}),
         "exposed_services": exposed_services(asset),
         "internal_systems": sorted(asset.internal),
         "owner": override.get("owner", ""),

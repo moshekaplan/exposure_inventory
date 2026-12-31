@@ -6,6 +6,7 @@ from fnmatch import fnmatchcase
 from ..models import evidence_id
 from ..netset import RFC1918, IPSet
 from ..resolver import normalize
+from . import akamai_redirect
 from .akamai_client import AkamaiError
 
 RESTRICTED = "restricted"
@@ -71,8 +72,12 @@ def _host_matches(pattern, hostname):
     return pattern == hostname or ("*" in pattern and fnmatchcase(hostname, pattern))
 
 
-def collect(client, trusted):
-    return _Collector(client, trusted).run()
+def collect(client, trusted, properties=()):
+    """Also reads the network lists that redirects in the given properties refer to."""
+    collector = _Collector(client, trusted)
+    data = collector.run()
+    collector.read_property_lists(properties)
+    return data
 
 
 class _Collector:
@@ -286,6 +291,49 @@ class _Collector:
                 current = RESTRICTED
             state = max(state, current, key=SEVERITY.get)
         return state, reasons, evidence
+
+    def read_property_lists(self, properties):
+        wanted = [(p, names) for p in properties for names in akamai_redirect.list_names(p.redirect_steps)]
+        if not wanted:
+            return
+        # The sites stay in the inventory if this fails, so it does not make the security data incomplete.
+        failed = self.data.failed
+        try:
+            ids = {}
+            for item in self._client.get("/network-list/v2/network-lists").get("networkLists", []):
+                for key in {item["uniqueId"].lower(), item.get("name", "").strip().lower()}:
+                    ids.setdefault(key, []).append(item["uniqueId"])
+            for prop, names in wanted:
+                self._read_property_list(prop, names, ids)
+        except AkamaiError as exc:
+            self.data.warnings.append(f"The network lists used by properties could not be read: {exc}")
+        self.data.failed = failed
+
+    def _read_property_list(self, prop, names, ids):
+        addresses = IPSet()
+        # A list's name can have spaces, which also separate the names.
+        for name in [names] if names.lower() in ids else names.replace(",", " ").split():
+            found = ids.get(name.lower(), [])
+            if len(found) != 1:
+                problem = "matches several lists" if found else "was not found"
+                self.data.warnings.append(f"Network list '{name}' in property '{prop.name}' {problem}")
+                return
+            item = self._network_list(found[0])
+            prop.network_lists = sorted({*prop.network_lists, item.id})
+            if item.problem:
+                return
+            if item.type != "IP" or item.production_status != "ACTIVE":
+                self.data.warnings.append(
+                    f"Network list '{name}' in property '{prop.name}' cannot be used "
+                    f"(type: {item.type or 'unknown'}, production status: {item.production_status or 'unknown'})"
+                )
+                return
+            try:
+                addresses = addresses | IPSet.parse(*item.elements)
+            except ValueError as exc:
+                self.data.warnings.append(f"Network list '{name}' has an entry that is not an address: {exc}")
+                return
+        prop.list_addresses[names] = addresses
 
     def _network_list(self, list_id):
         if list_id not in self.data.network_lists:

@@ -22,11 +22,20 @@ class Property:
     hostnames: dict = field(default_factory=dict)
     origins: list = field(default_factory=list)
     ip_conditions: list = field(default_factory=list)
-    redirects: list = field(default_factory=list)
+    # The rules that decide about redirects, and the initial values of variables in them.
+    redirect_steps: list = field(default_factory=list)
+    variables: dict = field(default_factory=dict)
+    # Network lists named in advanced matches: their evidence IDs, and the addresses for each 'list-names'.
+    network_lists: list = field(default_factory=list)
+    list_addresses: dict = field(default_factory=dict)
     problems: list = field(default_factory=list)
 
     def to_evidence(self):
-        return dict(vars(self))
+        evidence = dict(vars(self))
+        # Variables can hold secrets.
+        del evidence["variables"], evidence["list_addresses"]
+        evidence["redirects"] = [s for s in evidence.pop("redirect_steps") if s["behavior"] != "setVariable"]
+        return evidence
 
 
 @dataclass
@@ -105,10 +114,10 @@ def _load(client, item, prop, includes):
         if problem:
             prop.problems.append(problem)
         else:
+            prop.variables.update(_variables(tree))
             _walk(tree, [], prop, {**variables, **_variables(tree)}, f"include {name}: ")
-    prop.redirects = list(
-        akamai_redirect.find(rules, lambda text: _substitute(text, variables), lambda i: includes.get(i, ("", {}))[:2])
-    )
+    prop.variables.update(variables)
+    prop.redirect_steps = list(akamai_redirect.steps(rules, lambda i: includes.get(i, ("", {}))[:2]))
 
 
 def _fetch_include(client, include_id, scope):

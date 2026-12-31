@@ -95,7 +95,8 @@ def _read_akamai(config, client, sources):
     if config.akamai.edge_dns:
         dns = collect(AKAMAI_DNS, lambda: akamai_dns.collect(client, config.akamai.zones), dns)
     properties = collect(PROPERTY, lambda: akamai_property.collect(client), properties)
-    appsec = collect(APPSEC, lambda: akamai_appsec.collect(client, config.trusted), appsec)
+    redirecting = properties.properties if config.akamai.exclude_redirecting_sites else []
+    appsec = collect(APPSEC, lambda: akamai_appsec.collect(client, config.trusted, redirecting), appsec)
     sources[APPSEC]["configurations"] = appsec.configurations
     return dns, properties, appsec
 

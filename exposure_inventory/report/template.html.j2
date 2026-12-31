@@ -198,6 +198,7 @@ Addresses are listed under the hostnames that point to them, and separately only
 <tr><th scope="row">Hostnames</th><td><ul>{% for host, edge in prop.hostnames.items() %}<li>{{ host }} &rarr; {{ edge }}</li>{% endfor %}</ul></td></tr>
 <tr><th scope="row">Origins</th><td><ul>{% for origin in prop.origins %}<li>{{ origin.hostname or origin.unresolved or origin.type }} <span class="muted">(rule: {{ origin.rule }})</span></li>{% endfor %}</ul></td></tr>
 {% if prop.ip_conditions %}<tr><th scope="row">Client address rules</th><td><ul>{% for item in prop.ip_conditions %}<li>{{ item.rule }}: {% for c in item.conditions %}{{ c.operator }} {{ c['values']|join(', ') }} {% endfor %}</li>{% endfor %}</ul></td></tr>{% endif %}
+{% if prop.network_lists %}<tr><th scope="row">Network lists</th><td>{% for id in prop.network_lists %}<a href="#{{ id }}">{{ evidence.network_lists[id].name or evidence.network_lists[id].list_id }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
 {{ row('Problems', prop.problems) }}</table></details>
 {% endfor %}
 

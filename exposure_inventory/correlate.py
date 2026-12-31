@@ -166,8 +166,11 @@ class Correlator:
     def _redirect(self, host):
         """The redirect that is all outsiders get from this hostname, or None."""
         properties = self._properties_for(host) if self._check_redirects else []
-        found = [akamai_redirect.forced(p.redirects, host, self._trusted) for p in properties]
+        found = [akamai_redirect.forced(*self._redirect_input(p, host)) for p in properties]
         return {**found[0], "property": properties[0].id} if found and all(found) else None
+
+    def _redirect_input(self, prop, host):
+        return prop.redirect_steps, prop.variables, host, self._trusted, prop.list_addresses
 
     def _waf(self, host):
         """Returns (state, reasons, protections) for a hostname, taking the least restrictive."""
@@ -191,6 +194,20 @@ class Correlator:
                     f"Property '{p.name}' has access rules based on client addresses; check them manually"
                     for p in limited
                 ]
+        if state != waf.RESTRICTED and self._check_redirects:
+            for prop in self._properties_for(host):
+                reasons = reasons + [
+                    f"Property '{prop.name}' has a redirect with an advanced match that is not understood: {problem}"
+                    for problem in akamai_redirect.not_understood(*self._redirect_input(prop, host))
+                ]
+                extra = akamai_redirect.also_admitted(*self._redirect_input(prop, host))
+                if extra:
+                    listed = extra.to_strings()
+                    reasons = reasons + [
+                        f"Property '{prop.name}' redirects most visitors, but its access rules list addresses outside "
+                        f"the trusted range: {', '.join(listed[:10])}{', ...' if len(listed) > 10 else ''}. "
+                        "If you trust them, add them to trusted_public_ranges"
+                    ]
         return state, reasons, protections
 
     def _host(self, name, sources):
@@ -294,7 +311,7 @@ class Correlator:
         state, reasons, protections = self._waf(name)
         asset.protections = {p.id: p for p in protections}
         asset.properties = {p.id: p for p in properties}
-        if any(r["behavior"] == "edgeRedirector" and r["enabled"] for p in properties for r in p.redirects):
+        if any(r["behavior"] == "edgeRedirector" and r["enabled"] for p in properties for r in p.redirect_steps):
             asset.roles.add("uses an Edge Redirector policy, which is not checked")
         if not view.edge:
             asset.roles.add("DNS does not point to Akamai")
@@ -541,7 +558,7 @@ def to_record(asset, config):
     """The JSON form of an asset. Evidence is referenced by ID."""
     overrides = (_override(a, config.overrides) for a in [asset, *asset.grouped])
     override = next(filter(None, overrides), {})
-    lists = sorted({i for p in asset.protections.values() for i in p.network_lists})
+    lists = sorted({i for p in [*asset.protections.values(), *asset.properties.values()] for i in p.network_lists})
     status = asset.status
     return {
         "id": asset.id,

@@ -173,6 +173,10 @@ A site is left out if Akamai answers every outside visitor with a redirect to an
 - **everyone**
 - **everyone outside the trusted range**, by a client IP condition. If the origin can be reached without Akamai, or that cannot be ruled out, the site stays in the inventory.
 
+The usual ways to write such an access check are understood: a redirect for addresses that are not on the list, a redirect for all that is switched off for the list, and a variable that is set for the list and checked later. The approved list must lie within your trusted ranges. If it does not, the site stays in the inventory, and "Why" names the other addresses, so you can add them to `trusted_public_ranges` if you trust them.
+
+Advanced matches (`matchAdvanced`, raw XML) are understood if they consist of a request type and network lists (`list-names`). The tool reads those lists from Akamai. If it does not know some part of the XML, the site stays in the inventory and "Why" names that part.
+
 The redirect must certainly cover all outsiders and all paths, so these do not count: redirects to the same site (such as HTTP to HTTPS), for some paths only, or with conditions the tool does not know. Redirects made by an Edge Redirector policy, an EdgeWorker or the origin itself are not visible to the tool; use `suppress` for those. A site's DNS must point to Akamai.
 
 Set `akamai.exclude_redirecting_sites: false` to keep these sites.

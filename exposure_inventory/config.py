@@ -78,6 +78,7 @@ class AkamaiConfig:
     account_switch_key: str = ""
     zones: list = field(default_factory=list)
     origin_access_ranges: list = field(default_factory=list)
+    origin_ip_acl: bool = True
     # Not annotated, for the same reason as in FirewallSettings.
     verify_tls = True
 
@@ -116,10 +117,6 @@ class Config:
     def trusted(self):
         """Public space that is not "outside": neither as the source of a rule, nor as the place of a system."""
         return IPSet.parse(*self.trusted_public_ranges, *self.owned_public_ranges)
-
-    @property
-    def akamai_ranges(self):
-        return IPSet.parse(*self.akamai.origin_access_ranges)
 
 
 def _section(cls, name, raw):

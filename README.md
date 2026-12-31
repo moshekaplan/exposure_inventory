@@ -39,10 +39,10 @@ There is no need to activate the virtual environment. Below, `exposure-inventory
 
 1. Copy `config.example.yaml` to `config.yaml`. Set your zones, trusted ranges and owned ranges.
 2. Export the **running** configuration from Panorama (*Panorama > Setup > Operations > Export named Panorama configuration snapshot*, `running-config.xml`). An export from a single firewall is rejected because it lacks the rules Panorama pushed.
-3. Create an Akamai API client with **read-only** access to Edge DNS, Application Security, Network Lists and Property Manager. Save its credentials in `.edgerc` in your home directory (`%USERPROFILE%\.edgerc` on Windows) and restrict access to it:
+3. Create an Akamai API client with **read-only** access to Edge DNS, Application Security, Network Lists, Property Manager and, if you use it, Site Shield. Save its credentials in `.edgerc` in your home directory (`%USERPROFILE%\.edgerc` on Windows) and restrict access to it:
    - Windows (PowerShell): `icacls "$HOME\.edgerc" /inheritance:r /grant:r "${env:USERNAME}:F"`
    - Linux or macOS: `chmod 600 ~/.edgerc`
-4. Add your Site Shield ranges to `akamai.origin_access_ranges`. Without them, origins that admit only Akamai are reported as directly exposed.
+4. If Akamai connects to your origins from ranges other than Site Shield or Origin IP ACL, add them to `akamai.origin_access_ranges`.
 5. Run `exposure-inventory -c config.yaml --check-config`, then `exposure-inventory -c config.yaml -v`.
 
 To read from Panorama directly, set `source: api` and `api_host`, and put the key of a read-only administrator in the `PANORAMA_API_KEY` environment variable. To set the key for the current session:
@@ -166,6 +166,18 @@ Some hostnames stay even if they lead elsewhere: those served through Akamai, an
 
 Nothing is left out if `owned_public_ranges` is empty or a firewall could not be read. Set `exclude_external_systems: false` to include systems hosted elsewhere.
 
+### Origins that admit only Akamai
+
+If the outside sources of a rule are all addresses from which Akamai connects to origins, the system is judged by the access rules at Akamai of every hostname that uses it as its origin. It is `exposed_via_akamai` if Akamai lets anyone in, and `restricted` if Akamai admits only the trusted range. If no hostname uses it, it is `needs_review`. The addresses are:
+
+- your **Site Shield** maps, read from Akamai in each run, including proposed ranges
+- the published **Origin IP ACL** list, which is part of the tool; `akamai.origin_ip_acl: false` turns it off
+- anything in `akamai.origin_access_ranges`
+
+Ranges that Akamai removed from the Origin IP ACL list in July 2025 do not count, because other Akamai services use them now. If a rule admits them or other addresses besides Akamai, the system stays `exposed_direct` and "Why" names them.
+
+Other Akamai customers connect from the same addresses, so someone could point their own Akamai configuration at your origin and skip your WAF. The tool cannot see whether an origin rejects such requests, for example by checking a client certificate or a secret header.
+
 ### Sites that only redirect
 
 A site is left out if Akamai answers every outside visitor with a redirect to another site, such as `old.site.com` to `www.site.com`. The report lists these under "Sites that only redirect", with the rule responsible. The redirect can apply to:
@@ -175,7 +187,7 @@ A site is left out if Akamai answers every outside visitor with a redirect to an
 
 The usual ways to write such an access check are understood: a redirect for addresses that are not on the list, a redirect for all that is switched off for the list, and a variable that is set for the list and checked later. The approved list must lie within your trusted ranges. If it does not, the site stays in the inventory, and "Why" names the other addresses, so you can add them to `trusted_public_ranges` if you trust them.
 
-Advanced matches (`matchAdvanced`, raw XML) are understood if they consist of a request type and network lists (`list-names`). The tool reads those lists from Akamai. If it does not know some part of the XML, the site stays in the inventory and "Why" names that part.
+Advanced matches (`matchAdvanced`, raw XML) are understood if they consist of a request type and network lists (`list-names`). The tool reads those lists from Akamai. If it does not know some part of the XML, the site stays in the inventory and "Why" names that part. If `check-ips` lets a forwarded address count, the site is marked, because visitors may be able to forge the `X-Forwarded-For` header.
 
 The redirect must certainly cover all outsiders and all paths, so these do not count: redirects to the same site (such as HTTP to HTTPS), for some paths only, or with conditions the tool does not know. Redirects made by an Edge Redirector policy, an EdgeWorker or the origin itself are not visible to the tool; use `suppress` for those. A site's DNS must point to Akamai.
 

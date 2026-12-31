@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from . import policy as r
+from .collectors.akamai_ranges import FORMER_ORIGIN_IP_ACL
 from .netset import NOT_INTERNET_ROUTABLE, RFC1918, IntervalIndex, IPSet
 
 EXPOSED = "exposed"
@@ -197,13 +198,23 @@ class FirewallView:
                     "partner zone"
                     + (f" (also possible from outside: {path})" if path else " rather than from the internet")
                 )
-            return EXPOSED, f"{label} allows sources outside the trusted range"
+            return EXPOSED, f"{label} allows sources outside the trusted range{self._besides_akamai(rule)}"
         return state, {
             REVIEW: f"{label} has sources that could not be determined",
             AKAMAI: f"{label} allows only Akamai's origin access ranges",
             TRUSTED: f"{label} allows only the trusted public range",
             PRIVATE: f"{label} allows only private source addresses",
         }[state]
+
+    @staticmethod
+    def _besides_akamai(rule):
+        if not rule.besides_akamai:
+            return ""
+        others = rule.besides_akamai.to_strings()
+        text = f": besides Akamai, {', '.join(others[:5])}{', ...' if len(others) > 5 else ''}"
+        if rule.besides_akamai.overlaps(FORMER_ORIGIN_IP_ACL):
+            text += ". Akamai no longer uses some of these to connect to origins"
+        return text
 
     def service_state(self, service):
         outside = service.permitted - self._trusted - RFC1918

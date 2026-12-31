@@ -24,7 +24,9 @@ def collect(env, xml, hosts=None, **kwargs):
 
 def read(e):
     settings = e.config.firewalls[0]
-    return policy.analyze(paloalto.collect(settings.options, settings, e.resolver), settings, e.config)
+    return policy.analyze(
+        paloalto.collect(settings.options, settings, e.resolver), settings, e.config, IPSet.parse("192.0.2.0/24")
+    )
 
 
 def categories(data):

@@ -285,7 +285,7 @@ def test_advanced_match_with_network_lists(criterion):
         (client_not_in("3_PARTNER"), None),
         (client_not_in("1_OFFICE 2_VPN", "maybe"), "'result'"),
         (client_not_in("9_GONE"), "9_GONE"),
-        (client_not_in("1_OFFICE 2_VPN", extra=' odd="1"'), "'odd'"),
+        (client_not_in("1_OFFICE 2_VPN", extra=' odd="1"'), 'odd="1"'),
         (
             advanced('<match:request.type value="CLIENT_REQ"><match:uri.x>', "</match:uri.x></match:request.type>"),
             "uri.x",
@@ -307,6 +307,15 @@ def test_advanced_match_that_is_not_certain(criterion, problem):
 def test_advanced_match_with_forwarded_addresses_is_pointed_out():
     rules = tree(to(), criteria=[client_not_in("1_OFFICE 2_VPN", extra=' use-xff="on"')])
     assert "use-xff" in forced(rules, lists=LISTS)["note"]
+
+
+@pytest.mark.parametrize(
+    "value,forgeable", [("connecting", False), ("CONNECTING_IP", False), ("both", True), ("connecting headers", True)]
+)
+def test_client_ip2_match(value, forgeable):
+    criterion = client_not_in("1_OFFICE 2_VPN", extra=f' check-ips="{value}"', tag="match:client.ip2")
+    result = forced(tree(to(), criteria=[criterion]), lists=LISTS)
+    assert result["audience"] == akamai_redirect.OUTSIDERS and ("check-ips" in result["note"]) == forgeable
 
 
 def network_list(list_id, name, *elements, kind="IP", status="ACTIVE"):

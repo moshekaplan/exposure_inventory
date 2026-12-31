@@ -45,8 +45,10 @@ akamai:
   edgerc_section: default
   account_switch_key: ""
   zones: []                         # empty = all
-  # Your Site Shield (or other Akamai origin access) ranges. A rule that admits only these is
-  # treated as "reachable through Akamai" instead of "directly exposed".
+  # A rule that admits only Akamai is judged by the access rules at Akamai, instead of as "directly
+  # exposed". Your Site Shield ranges are read from Akamai. This adds the published Origin IP ACL list.
+  origin_ip_acl: true
+  # Any other ranges from which Akamai connects to your origins.
   origin_access_ranges: []
 
 # DNS zones that are not in Akamai Edge DNS.

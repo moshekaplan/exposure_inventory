@@ -370,5 +370,19 @@
    "203.0.113.0/25",
    "203.0.113.128/25"
   ]
+ },
+ "/siteshield/v1/maps": {
+  "siteShieldMaps": [
+   {
+    "id": 9,
+    "mapAlias": "Example",
+    "currentCidrs": [
+     "192.0.2.0/25"
+    ],
+    "proposedCidrs": [
+     "192.0.2.128/25"
+    ]
+   }
+  ]
  }
 }

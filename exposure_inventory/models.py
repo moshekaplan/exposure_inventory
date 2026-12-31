@@ -178,6 +178,8 @@ class SecurityRule(ParsedRule):
     earlier_denies: list = field(default_factory=list)
     # True only when an earlier deny covers the rule in every policy it applies to.
     fully_blocked: bool = False
+    # For a rule that admits Akamai: the other outside addresses it admits.
+    besides_akamai: IPSet = field(default_factory=IPSet)
 
     id_prefix: ClassVar = "rule"
 

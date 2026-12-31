@@ -1,7 +1,8 @@
 """Finds the rules that admit traffic from outside. Works the same for every firewall type."""
 
+from .collectors.akamai_ranges import FORMER_ORIGIN_IP_ACL
 from .models import ALLOW, ANY, DENY, SecurityRule
-from .netset import RFC1918
+from .netset import RFC1918, IPSet
 
 # Why a rule was selected. Only EXPOSED and AKAMAI_ONLY meet the "outside source" criteria.
 EXPOSED = "exposed"
@@ -12,9 +13,9 @@ PRIVATE_ONLY = "private_only"
 PRIVATE_PARTNER_ONLY = "private_partner_only"
 
 
-def analyze(data, settings, config):
+def analyze(data, settings, config, akamai_ranges):
     """Fills in data.rules and drops NAT rules that outside traffic cannot use."""
-    data.rules = _Analyzer(settings, config).select(data.policies)
+    data.rules = _Analyzer(settings, config, akamai_ranges).select(data.policies)
     data.nat_rules = [nat for nat in data.nat_rules if settings.zone_roles(nat.from_zones)]
     seen = {zone for policy in data.policies for rule in policy.rules for zone in rule.from_zones + rule.to_zones}
     for zone in settings.zones:
@@ -26,10 +27,10 @@ def analyze(data, settings, config):
 
 
 class _Analyzer:
-    def __init__(self, settings, config):
+    def __init__(self, settings, config, akamai_ranges):
         self._settings = settings
         self._trusted = config.trusted
-        self._akamai = config.akamai_ranges
+        self._akamai = akamai_ranges
 
     def select(self, policies):
         selected = {}
@@ -68,6 +69,7 @@ class _Analyzer:
             external_source=outside,
             earlier_denies=earlier,
             fully_blocked=blocked,
+            besides_akamai=self._besides_akamai(rule.source, outside) if category == EXPOSED else IPSet(),
         )
 
     def _categorize(self, source, roles):
@@ -85,6 +87,13 @@ class _Analyzer:
         if addresses & self._trusted:
             return TRUSTED_ONLY, outside
         return (PRIVATE_PARTNER_ONLY if "partner" in roles else PRIVATE_ONLY), outside
+
+    def _besides_akamai(self, source, outside):
+        known = self._akamai | FORMER_ORIGIN_IP_ACL if self._akamai else IPSet()
+        admits_akamai = any(leaf.addresses and leaf.addresses.issubset(known) for leaf in source.leaves)
+        if source.negated or not admits_akamai or outside.covers_a_whole_family():
+            return IPSet()
+        return outside - self._akamai
 
     def _earlier_denies(self, denies, rule, admitted):
         """Earlier deny rules that may overlap, and whether one of them covers the rule completely."""

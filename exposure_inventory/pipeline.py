@@ -4,12 +4,13 @@ import logging
 from collections import Counter
 
 from . import __version__, policy, suppress
-from .collectors import DNS_TYPES, FIREWALL_TYPES, akamai_appsec, akamai_dns, akamai_property
+from .collectors import DNS_TYPES, FIREWALL_TYPES, akamai_appsec, akamai_dns, akamai_property, akamai_ranges
 from .collectors.akamai_client import AkamaiError, create_client
 from .collectors.base import SourceError
 from .correlate import APPSEC, NEEDS_REVIEW, PROPERTY, STATUS_PRIORITY, Correlator, to_record
 from .grouping import group
 from .models import DnsData, FirewallData, assign_ids
+from .netset import IPSet
 from .resolver import Resolver
 
 log = logging.getLogger(__name__)
@@ -48,14 +49,14 @@ def _collect(name, label, sources, function, empty):
     return data
 
 
-def _read_firewalls(config, resolver, sources):
+def _read_firewalls(config, resolver, sources, akamai):
     """Returns (settings, data) for every configured firewall, including failed ones."""
     firewalls = []
     for settings in config.firewalls:
 
         def read(settings=settings):
             data = FIREWALL_TYPES[settings.type].collect(settings.options, settings, resolver)
-            return policy.analyze(data, settings, config)
+            return policy.analyze(data, settings, config, akamai)
 
         data = _collect(settings.key, settings.label, sources, read, FirewallData())
         for items in (data.rules, data.nat_rules, data.device_services):
@@ -71,21 +72,21 @@ def _read_firewalls(config, resolver, sources):
 
 
 def _read_akamai(config, client, sources):
-    """Returns the DNS, property and security data. They share one connection."""
+    """Returns the DNS, property and security data, and the Site Shield ranges. They share one connection."""
     dns, properties, appsec = DnsData(), akamai_property.PropertyData(), akamai_appsec.AppSecData()
     labels = {PROPERTY: "Akamai Property Manager", APPSEC: "Akamai Application Security"}
     if config.akamai.edge_dns:
         labels = {AKAMAI_DNS: "Akamai Edge DNS", **labels}
     if not config.akamai.enabled:
         sources.update({name: {"label": label, "status": "disabled", "warnings": []} for name, label in labels.items()})
-        return dns, properties, appsec
+        return dns, properties, appsec, []
     try:
         client = client or create_client(config.akamai)
     except AkamaiError as exc:
         log.error("Akamai: %s", exc)
         for name, label in labels.items():
             sources[name] = {"label": label, "status": "failed", "error": str(exc), "warnings": []}
-        return dns, properties, appsec
+        return dns, properties, appsec, []
 
     def collect(name, function, empty):
         data = _collect(name, labels[name], sources, function, empty)
@@ -98,7 +99,16 @@ def _read_akamai(config, client, sources):
     redirecting = properties.properties if config.akamai.exclude_redirecting_sites else []
     appsec = collect(APPSEC, lambda: akamai_appsec.collect(client, config.trusted, redirecting), appsec)
     sources[APPSEC]["configurations"] = appsec.configurations
-    return dns, properties, appsec
+    return dns, properties, appsec, _site_shield(client, sources[PROPERTY])
+
+
+def _site_shield(client, source):
+    """Not every account has Site Shield. Without its ranges, more is reported as exposed, so a failure is harmless."""
+    try:
+        return akamai_ranges.site_shield(client)
+    except (AkamaiError, LookupError, TypeError, ValueError, AttributeError) as exc:
+        _warn(source, f"Site Shield ranges could not be read, so only the other Akamai ranges are used: {exc}")
+        return []
 
 
 def _merge_dns(results, sources):
@@ -127,8 +137,12 @@ def _warn(source, message):
 def run(config, now, client=None, resolver=None):
     resolver = resolver or Resolver(config.dns.resolvers, config.dns.timeout_seconds, config.dns.hosts)
     sources = {}
-    firewalls = _read_firewalls(config, resolver, sources)
-    akamai_records, properties, appsec = _read_akamai(config, client, sources)
+    akamai_sources = {}
+    akamai_records, properties, appsec, site_shield = _read_akamai(config, client, akamai_sources)
+    published = akamai_ranges.ORIGIN_IP_ACL if config.akamai.enabled and config.akamai.origin_ip_acl else []
+    akamai = IPSet.parse(*config.akamai.origin_access_ranges, *published, *site_shield)
+    firewalls = _read_firewalls(config, resolver, sources, akamai)
+    sources.update(akamai_sources)
     dns_results = [(AKAMAI_DNS, akamai_records, False)] if AKAMAI_DNS in sources else []
     for settings in config.dns_sources:
         data = _collect(
@@ -222,6 +236,8 @@ def run(config, now, client=None, resolver=None):
             "exclude_external_systems": config.exclude_external_systems,
             "tls_certificates_checked": config.akamai.verify_tls,
             "akamai_origin_access_ranges": config.akamai.origin_access_ranges,
+            "akamai_site_shield_ranges": site_shield,
+            "akamai_origin_ip_acl_ranges": published,
         },
         "excluded_external_hosts": [
             {

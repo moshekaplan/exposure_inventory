@@ -296,7 +296,7 @@ def _advanced(options, trusted, lists):
         return UNKNOWN, "its XML has no match around the rule"
     results = []
     for tag, attributes in elements:
-        tests, note, names = [], "", None
+        tests, note, names, unknown = [], "", None, []
         expected = _BOOLEANS.get(attributes.pop("result", "true").lower())
         if not tag.startswith("match:"):
             return UNKNOWN, f"<{tag}> is not known"
@@ -307,10 +307,14 @@ def _advanced(options, trusted, lists):
                 names = value
             elif name == "value" and tag == "match:request.type":
                 tests.append(Known("CLIENT_REQ" in value.upper().split()))
-            elif re.search(r"header|forward|xff", name):
+            elif name == "check-ips" and re.fullmatch(r"connecting([-_ ]ip)?", value, re.IGNORECASE):
+                pass  # Only the address of the connection counts, which cannot be forged.
+            elif name == "check-ips" or re.search(r"header|forward|xff", name):
                 note = f'The rule has the setting {name}="{value}"; check that visitors cannot forge their address'
             else:
-                return UNKNOWN, f"attribute '{name}' of <{tag}> is not known"
+                unknown.append(f'{name}="{value}"')
+        if unknown:
+            return UNKNOWN, f"<{tag}> has settings that are not known: {', '.join(unknown)}"
         if names is not None:
             if names not in lists:
                 return UNKNOWN, f"network list '{names}' could not be used; see the warnings under Sources"

@@ -11,6 +11,7 @@ from .loader import FirewallConfigError
 SHARED = "shared"
 ADDRESS_TYPES = ("address", "address-group", "region", "external-list")
 SERVICE_TYPES = ("service", "service-group")
+APPLICATION_TYPES = ("application", "application-group", "application-filter")
 
 
 def members(element, path):
@@ -82,7 +83,7 @@ class Scopes:
     def _index_objects(element):
         index = defaultdict(dict)
         if element is not None:
-            for kind in ADDRESS_TYPES + SERVICE_TYPES:
+            for kind in ADDRESS_TYPES + SERVICE_TYPES + APPLICATION_TYPES:
                 for entry in element.findall(f"./{kind}/entry"):
                     index[kind][entry.get("name")] = entry
         return index

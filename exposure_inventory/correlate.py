@@ -5,7 +5,7 @@ from fnmatch import fnmatchcase
 from . import firewallview as fw
 from .collectors import akamai_appsec as waf
 from .dnsview import DnsView
-from .models import HOST_TYPES, chain_to_list
+from .models import ANY, HOST_TYPES, chain_to_list
 from .netset import NOT_INTERNET_ROUTABLE, IntervalIndex, IPSet
 from .policy import PRIVATE_ONLY, PRIVATE_PARTNER_ONLY, TRUSTED_ONLY
 
@@ -31,6 +31,7 @@ class Asset:
         self.paths = []
         self.rules = {}
         self.services = {}
+        self.service_states = {}
         self.nats = {}
         self.internal = set()
         self.records = {}
@@ -49,10 +50,14 @@ class Asset:
 
     def add_match(self, match):
         if match.rule:
-            entry = self.rules.setdefault(match.rule.id, (match, []))
-            entry[1].extend(c for c in match.chains if c not in entry[1])
+            known, chains = self.rules.get(match.rule.id, (match, []))
+            chains.extend(c for c in match.chains if c not in chains)
+            # A rule can matter for one address of a host but not for another, so keep the worst.
+            worst = match if fw.worst((match.state, known.state)) == match.state else known
+            self.rules[match.rule.id] = (worst, chains)
         if match.service:
             self.services[match.service.id] = match.service
+            self.service_states[match.service.id] = match.state
 
     @property
     def status(self):
@@ -472,6 +477,30 @@ class Correlator:
                     self.assets[other].related.add(asset.id)
 
 
+def exposed_services(asset):
+    """What outsiders can use, according to the rules that let them in or may do so."""
+    if asset.status in (RESTRICTED, NO_EXPOSURE):
+        return []  # For example, the firewall admits Akamai, but Akamai admits only the trusted range.
+    result = {}
+
+    def add(effect, applications, ports, found_in):
+        text = "any application" if ANY in applications else ", ".join(applications)
+        if ports:
+            text += f" on {', '.join(ports)}"
+        item = {"effect": effect, "text": text, "applications": applications, "ports": ports, "found_in": []}
+        result.setdefault((effect, text), item)["found_in"].append(found_in)
+
+    for match, _ in asset.rules.values():
+        if match.state in (fw.EXPOSED, fw.AKAMAI, fw.REVIEW):
+            rule = match.rule
+            applications = rule.expanded_applications or rule.applications
+            add(match.state, applications, rule.exposed_ports, f"Rule '{rule.name}'")
+    for service in asset.services.values():
+        if asset.service_states[service.id] == fw.EXPOSED:
+            add(fw.EXPOSED, [service.service], [], f"{service.service} '{service.name}'")
+    return sorted(result.values(), key=lambda s: (fw.PRIORITY.index(s["effect"]), s["text"]))
+
+
 def _override(asset, overrides):
     for entry in overrides:
         pattern = entry["match"].strip().lower()
@@ -500,6 +529,7 @@ def to_record(asset, config):
         "potentially_out_of_scope": status == RESTRICTED and not asset.has_wider_parts,
         "addresses": asset.addresses.to_strings(),
         "grouped": sorted(a.id for a in asset.grouped),
+        "exposed_services": exposed_services(asset),
         "internal_systems": sorted(asset.internal),
         "owner": override.get("owner", ""),
         "notes": override.get("notes", ""),

@@ -17,10 +17,11 @@
 {% endmacro %}
 {% macro asset_details(asset) %}
 <details id="{{ asset.id|anchor }}" {{ "data-asset" if not asset.get("suppressed_by") }} data-status="{{ asset.status }}" data-kind="{{ asset.kind }}" data-search="{{ search[asset.id] }}">
-<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b>{% if asset.kind == 'host' and asset.addresses %} {{ asset.addresses[:3]|join(', ') }}{{ ', ...' if asset.addresses|length > 3 }}{% endif %} <span class="muted">{{ kind_labels[asset.kind] }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span></summary>
+<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b>{% if asset.kind == 'host' and asset.addresses %} {{ asset.addresses[:3]|join(', ') }}{{ ', ...' if asset.addresses|length > 3 }}{% endif %} <span class="muted">{{ kind_labels[asset.kind] }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span>{% if asset|service_summary %}<br><span class="services">{{ asset|service_summary }}</span>{% endif %}</summary>
 <table>
 <tr><th scope="row">Why</th><td><ul>{% for path in asset.paths %}<li>{{ status(path.status) }} <b>{{ path.route }}:</b> {{ path.reason }}</li>{% endfor %}</ul></td></tr>
 {{ row('Suppressed by', asset.get('suppressed_by')) }}
+{% if asset.get('exposed_services') %}<tr><th scope="row">Services exposed</th><td><ul>{% for item in asset.exposed_services %}<li>{{ item.text }}{{ effect_labels[item.effect] }} <span class="muted">{{ item.found_in|join(', ') }}</span></li>{% endfor %}</ul></td></tr>{% endif %}
 {{ row('Addresses', asset.addresses) }}
 {{ row('Internal systems (NAT)', asset.internal_systems) }}
 {% if asset.dns_chain %}<tr><th scope="row">DNS chain</th><td>{{ ([asset.name] + asset.dns_chain)|join(' → ') }}</td></tr>{% endif %}
@@ -61,7 +62,7 @@ summary { cursor: pointer; overflow-wrap: anywhere; } details[open] > summary { 
 .cards b { display: block; font-size: 1.6rem; line-height: 1.2; }
 .status { display: inline-block; border-radius: 4px; padding: 0 .5rem; font-size: .85rem; font-weight: 600; color: #fff; background: #555; }
 .exposed_direct { background: #b3261e; } .exposed_via_akamai { background: #a04a00; } .needs_review { background: #6b4fa0; } .restricted { background: #1b6e3c; }
-.muted { opacity: .75; } .warn { color: #b3261e; } @media (prefers-color-scheme: dark) { .warn { color: #ff9a90; } }
+.muted { opacity: .75; } .services { font-size: .9rem; } .warn { color: #b3261e; } @media (prefers-color-scheme: dark) { .warn { color: #ff9a90; } }
 .controls { position: sticky; top: 0; z-index: 1; background: Canvas; padding: .6rem 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .controls input { flex: 1 1 16rem; } .controls input, .controls select { font: inherit; padding: .3rem .5rem; }
 .banner { border-left: 4px solid #b3261e; background: var(--panel); padding: .6rem 1rem; margin: 1rem 0; }
@@ -156,7 +157,7 @@ Addresses are listed under the hostnames that point to them, and separately only
 {{ row('Outside sources', rule.external_source_addresses) }}
 {{ expansion('Destination', rule.destination) }}
 {{ row('Excluded (not routable)', rule.excluded_destinations) }}{{ row('Excluded (not your systems)', rule.external_destinations) }}{{ row('Suppressed by', rule.suppressed_by) }}
-{{ row('Applications', rule.applications) }}{{ row('Services', rule.services) }}{{ row('Ports', rule.ports) }}
+{{ row('Applications', rule.applications) }}{% if rule.expanded_applications != rule.applications %}{{ row('Applications in groups', rule.expanded_applications) }}{% endif %}{{ row('Services', rule.services) }}{{ row('Ports', rule.ports) }}
 {% for key, value in rule.other_conditions.items() %}{{ row(key, value) }}{% endfor %}
 {% if rule.target_firewalls %}{{ row('Target firewalls', ('All except ' if rule.target_firewalls.negated else '') ~ (rule.target_firewalls.devices + rule.target_firewalls.tags)|join(', ')) }}{% endif %}
 {% if rule.earlier_deny_rules %}<tr><th scope="row">Earlier deny rules</th><td>{% for deny in rule.earlier_deny_rules %}{{ deny.name }} ({{ 'covers this rule' if deny.coverage == 'full' else 'may overlap' }}){{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}

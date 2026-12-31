@@ -40,6 +40,7 @@ Get these right, because the analysis relies on them:
 - **Destinations before NAT.** `destination` must hold the address that outside clients connect to. Some vendors write rules with the translated address; convert those using the NAT rules.
 - **Zones.** Use `"any"` for all zones. If the vendor has interfaces instead of zones, use interface names.
 - **Never drop what you cannot resolve.** Return a `Leaf` with `unresolved` set to the reason. An empty address set without a reason means "matches nothing" and hides exposure.
+- **Applications and ports.** Fill in `ports`, and `expanded_applications` if rules can use application groups. The report shows them for every exposed system.
 - **Implicit rules.** If the firewall allows traffic by default, add that as a last rule.
 - **Evidence.** Build `chain` with `step()`, from the name in the rule to the final address, and set `xpath` to wherever an administrator can find the rule.
 

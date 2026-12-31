@@ -126,6 +126,9 @@ class ParsedRule:
     applications: list = field(default_factory=lambda: [ANY])
     services: list = field(default_factory=lambda: [ANY])
     ports: list = field(default_factory=list)  # (protocol, first port, last port)
+    # The applications after expanding groups, if that differs, and whether each may use its usual ports.
+    expanded_applications: list = field(default_factory=list)
+    default_ports: bool = False
     rule_type: str = "universal"
     # Other conditions that narrow the rule, such as users or schedules.
     restrictions: dict = field(default_factory=dict)
@@ -138,6 +141,17 @@ class ParsedRule:
     uuid: str = ""
     description: str = ""
     tags: list = field(default_factory=list)
+
+    @property
+    def port_strings(self):
+        return [f"{p}/{a}" if a == b else f"{p}/{a}-{b}" for p, a, b in self.ports]
+
+    @property
+    def exposed_ports(self):
+        """The ports for display. Services that could not be translated into ports are shown by name."""
+        if ANY in self.services:
+            return ["any port"]
+        return (["default ports"] if self.default_ports else []) + self.port_strings or self.services
 
 
 @dataclass
@@ -193,7 +207,8 @@ class SecurityRule(ParsedRule):
             "external_source_addresses": self.external_source.to_strings(),
             "applications": self.applications,
             "services": self.services,
-            "ports": [f"{p}/{a}" if a == b else f"{p}/{a}-{b}" for p, a, b in self.ports],
+            "ports": self.port_strings,
+            "expanded_applications": self.expanded_applications or self.applications,
             "other_conditions": self.restrictions,
             "target_firewalls": self.targets,
             "earlier_deny_rules": self.earlier_denies,

@@ -130,6 +130,17 @@ A hostname that Akamai restricts is still `exposed_direct` if its origin can be 
 
 Enabled allow rules from an external or partner zone (or `any`) match if **any part** of the source is outside RFC1918, `trusted_public_ranges` and `owned_public_ranges`. Here and in the report, "the trusted range" means both settings together. Address groups, tag-based groups, ranges, regions and FQDNs are expanded. Any region as a source, built-in or defined by you, is assumed to include untrusted public addresses. Rules limited to the trusted range are never an issue, whatever their destination: known systems they lead to are `restricted`, and destinations that do not resolve or are otherwise unknown are ignored.
 
+### Exposed services
+
+Each entry shows the applications and ports that outsiders can use, combined from the rules that let them in, and services of the firewall itself such as a VPN portal. Application and service groups are expanded.
+
+- "default ports" means the rule uses `application-default`: each application only on its usual ports. The export does not list those ports.
+- Application filters are shown by name, because the applications they select are not in the export.
+- "through Akamai" marks what Akamai's servers can reach on the origin. Visitors only get what the Akamai property serves.
+- Rules for trusted sources are not included. Users, URL categories and schedules that narrow a rule are shown with the rule.
+
+This is what the rules allow, not what is actually running. Systems outside the firewall have no such information.
+
 ### Ranges
 
 Exposure of one address does not count against the range around it. If a rule limits a /16 to the trusted range and another opens one address in it, the address is `exposed_direct` and the /16 stays `restricted`, with a note and a link to the address. A NAT rule for a range adds only the addresses that security rules allow.

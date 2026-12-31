@@ -100,6 +100,22 @@ def chain_text(chain):
     return " \u2192 ".join(parts)
 
 
+EFFECT_LABELS = {
+    "exposed": "",
+    "akamai_only": " (through Akamai)",
+    "review": " (needs review)",
+}
+
+
+def service_summary(asset, limit=4):
+    """The most exposed services of an asset, short enough for the list."""
+    services = asset.get("exposed_services", [])
+    worst = [s for s in services if s["effect"] == services[0]["effect"]]
+    texts = [s["text"] if len(s["text"]) <= 120 else s["text"][:117] + "..." for s in worst[:limit]]
+    more = [f"{len(worst) - limit} more"] if len(worst) > limit else []
+    return "; ".join(texts + more) + EFFECT_LABELS[worst[0]["effect"]] if worst else ""
+
+
 def _search_text(asset, evidence):
     words = [
         asset["name"],
@@ -110,6 +126,7 @@ def _search_text(asset, evidence):
         *asset["tags"],
         *asset["roles"],
         *asset["dns_chain"],
+        *(s["text"] for s in asset.get("exposed_services", [])),
     ]
     words += [evidence["firewall_rules"].get(r["id"], {}).get("name", "") for r in asset["evidence"]["firewall_rules"]]
     for kind, field in (("akamai_properties", "name"), ("akamai_waf", "config_name"), ("nat_rules", "name")):
@@ -121,7 +138,7 @@ def render(report):
     environment = Environment(
         loader=FileSystemLoader(HERE), autoescape=True, undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True
     )
-    environment.filters.update(anchor=anchor, chain=chain_text)
+    environment.filters.update(anchor=anchor, chain=chain_text, service_summary=service_summary)
     digest = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
     evidence = report["evidence"]
     everything = report["assets"] + report["suppressed_assets"]
@@ -133,6 +150,7 @@ def render(report):
         status_labels=STATUS_LABELS,
         kind_labels=KIND_LABELS,
         category_labels=CATEGORY_LABELS,
+        effect_labels=EFFECT_LABELS,
         names={a["id"]: a["name"] for a in everything},
         search={a["id"]: _search_text(a, evidence) for a in everything},
         dns_records=[r for i, r in evidence["dns_records"].items() if i in used],

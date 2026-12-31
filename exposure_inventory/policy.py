@@ -51,6 +51,7 @@ class _Analyzer:
         blocked = any(d["coverage"] == "full" for d in earlier)
         # A shared rule can expand differently per policy when objects are overridden.
         key = (rule.location, rule.rulebase, rule.name, rule.source.leaves, rule.destination.leaves)
+        key += (tuple(rule.ports), tuple(rule.expanded_applications))
         if key in selected:
             known = selected[key]
             known.applies_to.append(policy_name)

@@ -7,7 +7,7 @@ from typing import ClassVar
 
 from ...models import Leaf, step
 from ...netset import IPSet
-from .scopes import ADDRESS_TYPES, SERVICE_TYPES, members, text
+from .scopes import ADDRESS_TYPES, APPLICATION_TYPES, SERVICE_TYPES, members, text
 
 
 class TagFilterError(ValueError):
@@ -224,6 +224,23 @@ class AddressExpander:
         return tuple(
             replace(leaf, chain=(head,) + leaf.chain, tags=tuple(dict.fromkeys(leaf.tags + tags))) for leaf in leaves
         )
+
+
+def expand_applications(scopes, scope, names):
+    """The applications in groups. Filters are only labeled, as they select from a list that is not in the export."""
+    result, pending, seen = [], list(names)[::-1], set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        found = scopes.find(scope, name, APPLICATION_TYPES)
+        kind = found[1] if found else "application"
+        if kind == "application-group":
+            pending += members(found[2], "members")[::-1]
+        else:
+            result.append(f"{name} (application filter)" if kind == "application-filter" else name)
+    return result
 
 
 class ServiceExpander:

@@ -1,6 +1,7 @@
 """Translates Panorama security and NAT rules into the vendor-neutral model."""
 
 from ...models import ALLOW, ANY, DENY, Leaf, NatRule, ParsedRule, Policy, Side, chain_to_list
+from .objects import expand_applications
 from .scopes import members, text
 
 ACTIONS = {
@@ -102,6 +103,8 @@ class RuleReader:
                 device_group, field("destination"), text(entry, "negate-destination") == "yes", needed
             ),
             applications=field("application"),
+            expanded_applications=expand_applications(self._scopes, device_group, field("application")),
+            default_ports="application-default" in services,
             services=services,
             ports=self._services.expand(device_group, services),
             rule_type=text(entry, "rule-type", "universal"),

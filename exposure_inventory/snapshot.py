@@ -47,6 +47,10 @@ def save(path, state):
     write_private(path, json.dumps(state, indent=1, sort_keys=True))
 
 
+def _services(record):
+    return [s["text"] for s in record["exposed_services"] if s["effect"] != "review"]
+
+
 def _rule_ids(record):
     """Includes suppressed rules, because suppressing a rule does not change the firewall."""
     return sorted({r["id"] for r in record["evidence"]["firewall_rules"]} | set(record.get("suppressed_rules", [])))
@@ -90,6 +94,9 @@ def apply(records, state, now, incomplete_sources):
             }
             if bool(hidden) != bool(hidden_before):
                 details["suppressed_by"] = {"before": hidden_before, "after": hidden}
+            # Records from versions that did not collect services cannot be compared.
+            if "exposed_services" in old["record"] and _services(old["record"]) != _services(record):
+                details["exposed_services"] = {"before": _services(old["record"]), "after": _services(record)}
             before, after = _rule_ids(old["record"]), _rule_ids(record)
             if before != after:
                 details["firewall_rules"] = {

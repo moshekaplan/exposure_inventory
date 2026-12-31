@@ -7,7 +7,7 @@ from .collectors import akamai_appsec as waf
 from .dnsview import DnsView
 from .models import HOST_TYPES, chain_to_list
 from .netset import NOT_INTERNET_ROUTABLE, IntervalIndex, IPSet
-from .policy import PRIVATE_ONLY, PRIVATE_PARTNER_ONLY
+from .policy import PRIVATE_ONLY, PRIVATE_PARTNER_ONLY, TRUSTED_ONLY
 
 EXPOSED_DIRECT = "exposed_direct"
 EXPOSED_VIA_AKAMAI = "exposed_via_akamai"
@@ -128,13 +128,18 @@ class Correlator:
             if rule.category in (PRIVATE_ONLY, PRIVATE_PARTNER_ONLY) or rule.destination.negated:
                 continue
             for leaf in rule.destination.leaves:
-                if leaf.kind != "fqdn" or self.fw.is_external(rule, leaf):
+                if leaf.kind != "fqdn" or self._is_irrelevant(rule, leaf):
                     continue
                 if not self.fw.is_unroutable(rule, leaf.addresses):
                     if leaf.addresses:
                         self._own_by_rule.add(leaf.value)
                     names.setdefault(leaf.value, set()).add(rule.source_key)
         return names
+
+    def _is_irrelevant(self, rule, leaf):
+        """True for systems of others, and for unknown destinations that only trusted sources can reach."""
+        unknown = leaf.unresolved and not leaf.addresses
+        return self.fw.is_external(rule, leaf) or (rule.category == TRUSTED_ONLY and unknown)
 
     def _properties_for(self, host):
         return self._by_host.get(host) or [p for pattern, p in self._wildcard_hosts if fnmatchcase(host, pattern)]
@@ -349,7 +354,7 @@ class Correlator:
             if rule.destination.is_broad and not self.fw.is_external_broad(rule):
                 self._broad(rule)
             for leaf in rule.destination.leaves if not rule.destination.negated else ():
-                if self.fw.is_external(rule, leaf):
+                if self._is_irrelevant(rule, leaf):
                     continue
                 if leaf.kind == "fqdn":
                     if f"host:{leaf.value}" in self.assets:

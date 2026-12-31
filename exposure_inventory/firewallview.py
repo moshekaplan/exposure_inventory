@@ -12,6 +12,8 @@ TRUSTED = "trusted_only"
 PRIVATE = "private_only"
 UNROUTABLE = "unroutable_destination"
 NONE = "none"
+# No outsider can use rules in these states, so their destinations need no attention.
+HARMLESS = (TRUSTED, PRIVATE)
 PRIORITY = [EXPOSED, REVIEW, AKAMAI, TRUSTED, PRIVATE, UNROUTABLE, NONE]
 
 RULE_STATE = {
@@ -140,7 +142,7 @@ class FirewallView:
 
     def excluded_destinations(self, rule):
         """Returns (unroutable private ones, external ones, whether the rule has no other destination)."""
-        if RULE_STATE[rule.category] == PRIVATE:
+        if RULE_STATE[rule.category] in HARMLESS:
             return [], [], False
         if rule.destination.negated:
             external = self.is_external_broad(rule)
@@ -173,7 +175,7 @@ class FirewallView:
                 else ""
             )
             return UNROUTABLE, f"{label} allows internet sources to a private address they cannot route to{hint}"
-        if rule.fully_blocked:
+        if rule.fully_blocked and state not in HARMLESS:
             return REVIEW, f"{label} would allow access, but an earlier deny rule appears to block it completely"
         if state == EXPOSED:
             if addresses and addresses.issubset(NOT_INTERNET_ROUTABLE) and "partner" not in rule.zone_roles:

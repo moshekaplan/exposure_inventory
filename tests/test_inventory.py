@@ -175,10 +175,11 @@ def test_private_destination_from_the_internet_is_excluded_but_listed(env, sourc
     e = env(panorama(group_xml("DG", rules), templates=template()))
     report, assets = finished(e)
     assert set(assets) == {"address:198.51.100.10"}
-    assert report["summary"]["excluded_private_destination_rules"] == ["leftover", "mixed"]
-    assert report["summary"]["matching_firewall_rules"] == (0 if source == "203.0.113.5" else 1)
+    trusted = source == "203.0.113.5"
+    assert report["summary"]["excluded_private_destination_rules"] == ([] if trusted else ["leftover", "mixed"])
+    assert report["summary"]["matching_firewall_rules"] == (0 if trusted else 1)
     assert not any("ruled out" in w for w in report["sources"]["firewall"]["warnings"])
-    assert "leftovers" in html_report.render(report)
+    assert ("leftovers" in html_report.render(report)) is not trusted
 
 
 def test_private_destination_setting_can_be_turned_off(env):

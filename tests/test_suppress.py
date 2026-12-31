@@ -52,40 +52,45 @@ def test_suppressed_rule_never_makes_a_system_look_safe(go):
     """Without 'web', only the trusted-range rule is left, which alone would mean 'restricted'."""
     report = go("[{rule: web, reason: accepted}]")
     assert statuses(report, "suppressed_assets") == {
-        "address:198.51.100.7": "exposed_direct",
         "host:app.example.com": "exposed_direct",
     }
     assert "restricted" not in statuses(report).values()
-    asset = next(a for a in report["suppressed_assets"] if a["kind"] == "address")
+    (asset,) = report["suppressed_assets"]
+    assert asset["grouped"] == ["address:198.51.100.7"]
     assert asset["suppressed_by"] == ["rule web"]
     evidence = next(r for r in report["evidence"]["firewall_rules"].values() if r["name"] == "web")
-    assert evidence["suppressed_by"] == ["rule web"] and "address:198.51.100.7" in evidence["assets"]
+    assert evidence["suppressed_by"] == ["rule web"] and "host:app.example.com" in evidence["assets"]
     assert report["suppressions"][0]["matched"] == [evidence["id"]]
     assert report["summary"]["matching_firewall_rules"] == 2
 
 
 def test_other_exposure_keeps_the_system_listed(go):
     report = go("[{rule: other}]")
-    asset = next(a for a in report["assets"] if a["id"] == "address:198.51.100.8")
+    asset = next(a for a in report["assets"] if a["id"] == "host:both.example.com")
     assert asset["status"] == "exposed_direct"
-    assert asset["reasons"] == ["Rule 'second' allows sources outside the trusted range"]
+    assert "Rule 'second' allows sources outside the trusted range" in asset["reasons"]
+    assert "Rule 'other' allows sources outside the trusted range" not in asset["reasons"]
     assert len(asset["suppressed_rules"]) == 1 and not report["suppressed_assets"]
 
 
 def test_address_covered_only_by_a_suppressed_rule_is_not_presumed_hosted_elsewhere(go):
     report = go("[{rule: else*}]", settings="exclude_external_systems: false")
-    assert set(statuses(report, "suppressed_assets")) == {"address:192.0.2.77", "host:cdn.example.com"}
+    assert set(statuses(report, "suppressed_assets")) == {"host:cdn.example.com"}
 
 
 def test_address_covers_hostnames_that_point_only_there(go):
     report = go("[{address: 198.51.100.7/32}]")
-    assert set(statuses(report, "suppressed_assets")) == {"address:198.51.100.7", "host:app.example.com"}
+    assert set(statuses(report, "suppressed_assets")) == {"host:app.example.com"}
+    assert report["suppressions"][0]["matched"] == ["host:app.example.com"]
     assert statuses(report)["host:both.example.com"] == "exposed_direct"
 
 
 def test_hostname_leaves_its_address_listed(go):
     report = go("[{hostname: APP.example.com.}]")
     assert set(statuses(report, "suppressed_assets")) == {"host:app.example.com"}
+    both = next(a for a in report["assets"] if a["id"] == "host:both.example.com")
+    assert "address:198.51.100.7" in both["grouped"]
+    report = go("[{hostname: APP.example.com.}, {hostname: both.example.com}]")
     assert "address:198.51.100.7" in statuses(report)
 
 
@@ -101,15 +106,15 @@ def test_history(go):
     report = go("[{address: 198.51.100.7}]")
     changes = report["changes"]
     assert not changes["removed"] and not changes["new"]
-    assert {c["id"]: c["details"] for c in changes["changed"]}["address:198.51.100.7"] == {
+    assert {c["id"]: c["details"] for c in changes["changed"]}["host:app.example.com"] == {
         "suppressed_by": {"before": [], "after": ["address 198.51.100.7"]}
     }
     assert not go("[{address: 198.51.100.7}]")["changes"]["changed"]
     changes = go()["changes"]
-    assert not changes["new"] and len(changes["changed"]) == 2
+    assert not changes["new"] and len(changes["changed"]) == 1
     go("[{address: 198.51.100.7}]")
     gone = go("[{address: 198.51.100.7}]", rule("other", "any", "198.51.100.8"))["changes"]
-    assert "address:198.51.100.7" not in [c["id"] for c in gone["removed"]]
+    assert not gone["removed"]
 
 
 def test_unused_suppression_is_reported(go, caplog):
@@ -133,9 +138,10 @@ def test_html_and_cli(tmp_path, capsys):
     assert 'id="suppressed"' in html and "Accepted &lt;b&gt;risk" in html
     report = json.loads((demo / "reports" / "inventory-latest.json").read_text())
     hidden = statuses(report, "suppressed_assets")
-    assert "address:198.51.100.12" in hidden
+    assert "host:origin-portal.example.com" in hidden
     assert sum(i.startswith("firewall_service:") for i in hidden) == 2
-    ids = [a["id"] for a in report["assets"] + report["suppressed_assets"]]
+    everything = report["assets"] + report["suppressed_assets"]
+    ids = [i for a in everything for i in [a["id"], *a["grouped"]]]
     assert len(ids) == len(set(ids)) == 23
 
 

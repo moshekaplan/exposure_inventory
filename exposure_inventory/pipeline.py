@@ -8,6 +8,7 @@ from .collectors import DNS_TYPES, FIREWALL_TYPES, akamai_appsec, akamai_dns, ak
 from .collectors.akamai_client import AkamaiError, create_client
 from .collectors.base import SourceError
 from .correlate import APPSEC, NEEDS_REVIEW, PROPERTY, STATUS_PRIORITY, Correlator, to_record
+from .grouping import group
 from .models import DnsData, FirewallData, assign_ids
 from .resolver import Resolver
 
@@ -159,6 +160,8 @@ def run(config, now, client=None, resolver=None):
     selected, suppressed_rules, matched = suppress.select(
         config.suppressions, firewalls, lambda ignored: (correlator(ignored) if ignored else complete).run()
     )
+    selected, folded = group(selected)
+    matched = {s: list(dict.fromkeys(j for i in ids for j in folded.get(i, [i]))) for s, ids in matched.items()}
     assets = [
         {**to_record(asset, config), "suppressed_by": labels, "suppressed_rules": rules}
         for asset, labels, rules in selected

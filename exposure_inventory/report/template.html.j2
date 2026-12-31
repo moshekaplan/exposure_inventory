@@ -17,7 +17,7 @@
 {% endmacro %}
 {% macro asset_details(asset) %}
 <details id="{{ asset.id|anchor }}" {{ "data-asset" if not asset.get("suppressed_by") }} data-status="{{ asset.status }}" data-kind="{{ asset.kind }}" data-search="{{ search[asset.id] }}">
-<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b> <span class="muted">{{ kind_labels[asset.kind] }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span></summary>
+<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b>{% if asset.kind == 'host' and asset.addresses %} {{ asset.addresses[:3]|join(', ') }}{{ ', ...' if asset.addresses|length > 3 }}{% endif %} <span class="muted">{{ kind_labels[asset.kind] }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span></summary>
 <table>
 <tr><th scope="row">Why</th><td><ul>{% for path in asset.paths %}<li>{{ status(path.status) }} <b>{{ path.route }}:</b> {{ path.reason }}</li>{% endfor %}</ul></td></tr>
 {{ row('Suppressed by', asset.get('suppressed_by')) }}
@@ -83,7 +83,7 @@ summary { cursor: pointer; overflow-wrap: anywhere; } details[open] > summary { 
 {% endfor %}
 </div>
 <p>{{ report.summary.assets }} assets. {{ report.summary.matching_firewall_rules }} firewall rules allow sources outside RFC1918 and your trusted and owned ranges.
-Hostnames and the addresses behind them are listed as separate, linked assets.
+Addresses are listed under the hostnames that point to them, and separately only if they have none.
 {% if report.summary.suppressed_assets or report.summary.suppressed_firewall_rules %}<a href="#suppressed">{{ report.summary.suppressed_assets }} asset(s) and {{ report.summary.suppressed_firewall_rules }} firewall rule(s) are suppressed</a> and not counted.{% endif %}
 {% if report.summary.excluded_private_partner_rules %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}
 {% if report.summary.excluded_private_destination_rules %}{{ report.summary.excluded_private_destination_rules|length }} rule(s) allow internet sources to private addresses, which the internet cannot route to; those destinations were excluded: {% for rule in evidence.firewall_rules.values() if rule.excluded_destinations %}<a href="#{{ rule.id }}">{{ rule.name }}</a>{{ ', ' if not loop.last }}{% endfor %}. They may be mistakes or leftovers.{% endif %}
@@ -95,20 +95,22 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 {% else %}
 <p>Compared with the run of {{ changes.previous_run }}: {{ changes.new|length }} new, {{ changes.changed|length }} changed, {{ changes.removed|length }} removed, {{ report.summary.stale_assets }} stale.</p>
 <ul>
-{% for item in changes.new %}<li><b>New:</b> {{ asset_link(item.id) }} {{ status(item.status) }}{{ ' (seen before)' if item.reappeared }}</li>{% endfor %}
+{% for item in changes.new if item.status != 'restricted' %}<li><b>New:</b> {{ asset_link(item.id) }} {{ status(item.status) }}{{ ' (seen before)' if item.reappeared }}</li>{% endfor %}
 {% for item in changes.changed %}<li><b>Changed:</b> {{ asset_link(item.id) }}
 <ul>{% for field, detail in item.details.items() %}<li>{{ field }}:
 {% if field == 'firewall_rules' %}{% for id in detail.added %}added {{ evidence.firewall_rules[id].name if id in evidence.firewall_rules else id }}; {% endfor %}{% for id in detail.removed %}removed {{ evidence.firewall_rules[id].name if id in evidence.firewall_rules else id }}; {% endfor %}
 {% elif field == 'status' %}{{ status(detail.before) }} &rarr; {{ status(detail.after) }}
 {% else %}{{ detail.before|join(', ') or 'none' }} &rarr; {{ detail.after|join(', ') or 'none' }}{% endif %}</li>{% endfor %}</ul></li>{% endfor %}
-{% for item in changes.removed %}<li><b>Removed:</b> {{ item.id }} (last seen {{ item.last_seen }})</li>{% endfor %}
+{% for item in changes.removed if item.status != 'restricted' %}<li><b>Removed:</b> {{ item.id }} (last seen {{ item.last_seen }})</li>{% endfor %}
+{% set quiet = (changes.new + changes.removed)|selectattr('status', 'equalto', 'restricted')|list|length %}
+{% if quiet %}<li class="muted">{{ quiet }} new or removed restricted asset(s) are not listed here.</li>{% endif %}
 </ul>
 {% endif %}
 
 <h2 id="assets">Assets</h2>
 <div class="controls">
 <input id="search" type="search" placeholder="Search names, addresses, rules, Akamai configurations" aria-label="Search assets">
-<select data-filter="status" aria-label="Status"><option value="">All statuses</option>{% for key, label in status_labels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+<select data-filter="status" aria-label="Status"><option value="">All except restricted</option><option value="all">All statuses</option>{% for key, label in status_labels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
 <select data-filter="kind" aria-label="Kind"><option value="">All kinds</option>{% for key, label in kind_labels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
 <span id="count" class="muted" aria-live="polite"></span>
 </div>

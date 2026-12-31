@@ -64,17 +64,25 @@ def apply(records, state, now, incomplete_sources):
     current, stale = {}, []
     changes = {"baseline": baseline, "previous_run": state["last_run"], "new": [], "changed": [], "removed": []}
 
+    # Addresses listed under a hostname, now or before. Moving there or back is not a change.
+    grouped = {i for record in records for i in record.get("grouped", [])}
+    known_since = {}
+    for old in previous.values():
+        for asset_id in [] if old.get("removed_at") else old["record"].get("grouped", []):
+            known_since[asset_id] = min(old["first_seen"], known_since.get(asset_id, now))
+
     for record in records:
         old = previous.get(record["id"])
         reappeared = bool(old and old.get("removed_at"))
-        record["first_seen"] = old["first_seen"] if old else now
+        record["first_seen"] = old["first_seen"] if old else known_since.get(record["id"], now)
         record["last_seen"] = now
         record["presence"] = "current"
         hidden = record.get("suppressed_by", [])
         hidden_before = old["record"].get("suppressed_by", []) if old else []
-        if hidden and (old is None or reappeared or hidden_before):
+        is_new = old is None or reappeared
+        if (hidden and (is_new or hidden_before)) or (is_new and record["id"] in known_since):
             pass
-        elif not baseline and (old is None or reappeared):
+        elif not baseline and is_new:
             changes["new"].append({"id": record["id"], "status": record["status"], "reappeared": reappeared})
         elif old and not reappeared:
             details = {
@@ -97,6 +105,8 @@ def apply(records, state, now, incomplete_sources):
             continue
         if old.get("removed_at"):
             current[asset_id] = old
+        elif asset_id in grouped:
+            current[asset_id] = {**old, "removed_at": now}
         elif set(old["record"]["discovered_by"]) & incomplete_sources:
             record = {**old["record"], "presence": "stale"}
             stale.append(record)

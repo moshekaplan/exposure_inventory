@@ -40,6 +40,7 @@ class Asset:
         self.tags = set()
         self.dns_chain = []
         self.has_wider_parts = False
+        self.grouped = []
 
     def path(self, status, route, reason):
         item = {"status": status, "route": route, "reason": reason}
@@ -383,6 +384,7 @@ class Correlator:
         asset = self.assets[f"host:{leaf.value}"]
         asset.sources.add(rule.source_key)
         asset.tags.update(leaf.tags)
+        asset.addresses = asset.addresses | self.fw.own_part(leaf.addresses)
         state, reason = self.fw.rule_state(rule, leaf.addresses)
         asset.add_match(fw.Match(state, reason, rule=rule, chains=(leaf.chain,)))
         if leaf.unresolved:
@@ -486,7 +488,8 @@ def _override(asset, overrides):
 
 def to_record(asset, config):
     """The JSON form of an asset. Evidence is referenced by ID."""
-    override = _override(asset, config.overrides)
+    overrides = (_override(a, config.overrides) for a in [asset, *asset.grouped])
+    override = next(filter(None, overrides), {})
     lists = sorted({i for p in asset.protections.values() for i in p.network_lists})
     status = asset.status
     return {
@@ -496,6 +499,7 @@ def to_record(asset, config):
         "status": status,
         "potentially_out_of_scope": status == RESTRICTED and not asset.has_wider_parts,
         "addresses": asset.addresses.to_strings(),
+        "grouped": sorted(a.id for a in asset.grouped),
         "internal_systems": sorted(asset.internal),
         "owner": override.get("owner", ""),
         "notes": override.get("notes", ""),

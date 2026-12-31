@@ -122,7 +122,9 @@ If a source fails, assets that depended on it and are missing from the run are k
 | `restricted` | Every known path is limited to the trusted range; potentially out of scope |
 | `no_exposure_found` | Known from DNS, but no path from outside was found |
 
-A hostname that Akamai restricts is still `exposed_direct` if its origin can be reached without Akamai. Hostnames and addresses are separate, linked assets, so counts are not a count of physical systems.
+The HTML report hides `restricted` systems at first. To see them, select the *Restricted* count at the top or change the status filter. The JSON report always has them.
+
+A hostname that Akamai restricts is still `exposed_direct` if its origin can be reached without Akamai. An address is listed under the hostnames that point to it, not as an entry of its own. It gets its own entry if no hostname is known for it, or for a range, if part of it has none. Hostnames that share an address are listed separately, because Akamai can treat them differently, so counts are not a count of physical systems.
 
 ### Which rules match
 
@@ -183,7 +185,7 @@ suppress:
 |---|---|
 | `rule` | The rule is ignored. Systems reported only because of it are suppressed; systems with another exposure stay, judged on that alone. |
 | `address` | Addresses and firewall services inside the range, and hostnames that point only there. Hostnames served through Akamai stay. |
-| `hostname` | The hostname only. Its addresses are separate assets; suppress them too if needed. |
+| `hostname` | The hostname only. If no other hostname points to its addresses, they then get their own entries; suppress them too if needed. |
 
 Nothing is deleted. The report lists every suppression with its reason and what it matched, and the JSON has the systems under `suppressed_assets`. They are not counted and never become `restricted` because of a suppression. Entries that match nothing cause a warning.
 

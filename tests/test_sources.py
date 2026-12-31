@@ -142,7 +142,7 @@ def test_zone_files_as_the_only_dns_source(tmp_path):
         "host:www.example.net": "exposed_direct",
     }
     assert hosts["host:www.example.net"]["dns_chain"] == ["app.example.net"]
-    assert hosts["host:app.example.net"]["discovered_by"] == ["dns:zone_file"]
+    assert hosts["host:app.example.net"]["discovered_by"] == ["dns:zone_file", "firewall"]
     assert any("lab.example.net" in w for w in report["sources"]["dns:zone_file"]["warnings"])
     assert "DNS zone files" in html(report)
 
@@ -165,7 +165,7 @@ def test_dns_sources_complement_each_other(tmp_path):
     report, assets = run(tmp_path, config, FakeClient(akamai), **files)
     assert not any("delegated" in w for w in report["sources"]["akamai_dns"]["warnings"])
     assert assets["host:x.example.com"]["status"] == "exposed_direct"
-    assert assets["host:x.example.com"]["discovered_by"] == ["akamai_dns", "dns:lab"]
+    assert assets["host:x.example.com"]["discovered_by"] == ["akamai_dns", "dns:lab", "firewall"]
 
 
 def test_unreadable_zone_file_is_partial(tmp_path):

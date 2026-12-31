@@ -67,9 +67,10 @@ def test_demo_is_traceable_in_both_directions(demo):
     assert (waf["config_name"], waf["config_version"], waf["state"]) == ("Main WAF", 5, "restricted")
     assert evidence["network_lists"][asset["evidence"]["network_lists"][0]]["name"] == "Office addresses"
     assert evidence["akamai_properties"][asset["evidence"]["akamai_properties"][0]]["name"] == "portal"
-    # The address behind the hostname leads to the same evidence.
-    address = by_id(report)["address:198.51.100.12"]
-    assert address["evidence"]["akamai_waf"] == asset["evidence"]["akamai_waf"]
+    # The origin, which includes the address behind the hostname, leads to the same evidence.
+    origin = by_id(report)["host:origin-portal.example.com"]
+    assert origin["grouped"] == ["address:198.51.100.12"]
+    assert origin["evidence"]["akamai_waf"] == asset["evidence"]["akamai_waf"]
     for record in report["assets"]:
         for kind, references in record["evidence"].items():
             for reference in references:
@@ -231,10 +232,7 @@ def test_fqdn_destination_with_a_private_address_is_excluded(env):
     shared = "<address><entry name='f'><fqdn>app.example.com</fqdn></entry></address>"
     xml = panorama(group_xml("DG", rule("r", destination="f")), shared, templates=template())
     assert run(env(xml, {"app.example.com": ["10.0.0.10"]}))[1] == {}
-    assert set(run(env(xml, {"app.example.com": ["10.0.0.10", "198.51.100.10"]}))[1]) == {
-        "host:app.example.com",
-        "address:198.51.100.10",
-    }
+    assert set(run(env(xml, {"app.example.com": ["10.0.0.10", "198.51.100.10"]}))[1]) == {"host:app.example.com"}
 
 
 def test_public_nat_address_is_unaffected(env):
@@ -345,3 +343,15 @@ def test_rule_limited_to_trusted_and_owned_ranges_is_restricted(env):
     assert assets["address:198.51.100.10"]["status"] == "restricted"
     assert report["summary"]["matching_firewall_rules"] == 0
     assert IPSet.parse("203.0.113.0/24", "198.51.100.0/24") == e.config.trusted
+
+
+def test_html_leaves_restricted_systems_out_of_the_default_view(env):
+    e = env(panorama(group_xml("DG", rule("open") + rule("office", "203.0.113.0/24", "198.51.100.20"))))
+    report = pipeline.run(e.config, NOW, resolver=e.resolver)
+    _, changes, stale = snapshot.apply(report["assets"], {"version": 1, "last_run": NOW, "assets": {}}, NOW, set())
+    html = html_report.render(pipeline.finish(report, changes, stale))
+    assert '<option value="">All except restricted</option>' in html
+    listed = html[html.index('id="changes"') : html.index('id="assets"')]
+    assert "198.51.100.10" in listed and "198.51.100.20" not in listed
+    assert "1 new or removed restricted asset(s)" in listed
+    assert "address:198.51.100.20" in [a["id"] for a in report["assets"]]

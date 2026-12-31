@@ -38,15 +38,22 @@ SCRIPT = """
   var search = document.getElementById('search');
   var filters = Array.prototype.slice.call(document.querySelectorAll('select[data-filter]'));
   var count = document.getElementById('count');
+  var status = document.querySelector('select[data-filter=status]');
+  function matches(row, filter) {
+    if (filter === status && !filter.value) { return row.dataset.status !== 'restricted'; }
+    return !filter.value || filter.value === 'all' || row.dataset[filter.dataset.filter] === filter.value;
+  }
   function apply() {
-    var words = search.value.toLowerCase().split(/\\s+/).filter(Boolean), shown = 0;
+    var words = search.value.toLowerCase().split(/\\s+/).filter(Boolean), shown = 0, restricted = 0;
     rows.forEach(function (row) {
-      var visible = words.every(function (w) { return row.dataset.search.indexOf(w) !== -1; }) &&
-        filters.every(function (f) { return !f.value || row.dataset[f.dataset.filter] === f.value; });
-      row.hidden = !visible;
-      if (visible) { shown += 1; }
+      var found = words.every(function (w) { return row.dataset.search.indexOf(w) !== -1; });
+      var failed = filters.filter(function (f) { return !matches(row, f); });
+      row.hidden = !found || failed.length > 0;
+      if (!row.hidden) { shown += 1; }
+      if (found && !status.value && failed.length === 1 && failed[0] === status) { restricted += 1; }
     });
-    count.textContent = shown + ' of ' + rows.length + ' shown';
+    count.textContent = shown + ' of ' + rows.length + ' shown' +
+      (restricted ? ' (' + restricted + ' restricted hidden)' : '');
   }
   function reveal() {
     var target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
@@ -54,6 +61,7 @@ SCRIPT = """
     if (target.hidden) {
       search.value = '';
       filters.forEach(function (f) { f.value = ''; });
+      if (target.dataset.status === 'restricted') { status.value = 'all'; }
       apply();
     }
     for (var node = target; node; node = node.parentElement) {
@@ -65,7 +73,7 @@ SCRIPT = """
   filters.forEach(function (f) { f.addEventListener('change', apply); });
   Array.prototype.forEach.call(document.querySelectorAll('button[data-status]'), function (button) {
     button.addEventListener('click', function () {
-      document.querySelector('select[data-filter=status]').value = button.dataset.status;
+      status.value = button.dataset.status;
       apply();
       document.getElementById('assets').scrollIntoView();
     });

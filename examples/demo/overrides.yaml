@@ -1,0 +1,4 @@
+- match: admin.example.com
+  technology: IT
+  owner: Infrastructure team
+  notes: Confirmed during the annual review

@@ -1,0 +1,33 @@
+[project]
+name = "exposure-inventory"
+version = "0.1.0"
+description = "Maintains an evidence-backed inventory of internet-facing IT and OT systems from Panorama and Akamai"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "defusedxml>=0.7.1",
+  "dnspython>=2.6",
+  "edgegrid-python>=2.0",
+  "Jinja2>=3.1",
+  "PyYAML>=6.0",
+  "requests>=2.31",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+exposure-inventory = "exposure_inventory.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["exposure_inventory*"]
+
+[tool.setuptools.package-data]
+exposure_inventory = ["report/*.j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

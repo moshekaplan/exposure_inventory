@@ -1,0 +1,50 @@
+# Copy to config.yaml and adjust. Relative paths are relative to this file.
+
+firewall:
+  source: file                      # file | api
+  xml_path: running-config.xml      # Panorama running configuration (source: file)
+  # api_host: panorama.example.com  # source: api
+  # api_key_env: PANORAMA_API_KEY   # environment variable that holds the API key
+  # api_ca_bundle: internal-ca.pem  # needed if Panorama uses an internal CA
+  device_groups: []                 # empty = all
+  zones:                            # case-sensitive
+    external: [External]
+    partner: [Partner]
+  # Skip partner rules whose sources are all RFC1918. The report still names the skipped rules.
+  exclude_private_partner_sources: true
+  # Set to true if Panorama is configured so that ancestor objects take precedence.
+  ancestor_objects_take_precedence: false
+
+# Sources in these ranges do not count as outside. Also used to judge Akamai IP restrictions.
+trusted_public_ranges:
+  - 203.0.113.0/24
+
+# Public ranges behind the firewall. Other public addresses without a firewall rule are presumed
+# to be hosted elsewhere. The trusted ranges and NAT addresses are included automatically.
+owned_public_ranges:
+  - 198.51.100.0/24
+
+akamai:
+  enabled: true
+  source: api                       # api | file (saved responses, see examples/demo)
+  edgerc_path: ~/.edgerc
+  edgerc_section: default
+  account_switch_key: ""
+  zones: []                         # empty = all
+  # Your Site Shield (or other Akamai origin access) ranges. A rule that admits only these is
+  # treated as "reachable through Akamai" instead of "directly exposed".
+  origin_access_ranges: []
+
+dns:
+  resolvers: []                     # use the same DNS servers as the firewall; empty = system
+  timeout_seconds: 5.0
+  hosts: {}                         # fixed answers, e.g. {app.example.com: [198.51.100.7]}
+
+classification:
+  overrides_path: ""                # e.g. overrides.yaml
+  ot_zones: []                      # destination zones that contain OT systems
+  ot_tags: []                       # firewall tags that mark OT systems
+
+output:
+  directory: reports
+  formats: [json, html]

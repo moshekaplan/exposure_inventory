@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+reports/
+# Local configuration and exports are sensitive
+/config.yaml
+/overrides.yaml
+/*.xml
+.edgerc

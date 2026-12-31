@@ -1,0 +1,374 @@
+{
+ "/config-dns/v2/zones": {
+  "zones": [
+   {
+    "zone": "example.com",
+    "type": "PRIMARY",
+    "activationState": "ACTIVE",
+    "contractId": "C-1"
+   }
+  ]
+ },
+ "/config-dns/v2/zones/example.com/recordsets": {
+  "recordsets": [
+   {
+    "name": "example.com",
+    "type": "SOA",
+    "ttl": 300,
+    "rdata": [
+     "a1.example. hostmaster.example.com. 1 2 3 4 5"
+    ]
+   },
+   {
+    "name": "example.com",
+    "type": "NS",
+    "ttl": 300,
+    "rdata": [
+     "a1-1.akam.net."
+    ]
+   },
+   {
+    "name": "www.example.com",
+    "type": "CNAME",
+    "ttl": 300,
+    "rdata": [
+     "www.example.com.edgekey.net."
+    ]
+   },
+   {
+    "name": "intranet.example.com",
+    "type": "CNAME",
+    "ttl": 300,
+    "rdata": [
+     "intranet.example.com.edgekey.net."
+    ]
+   },
+   {
+    "name": "portal.example.com",
+    "type": "CNAME",
+    "ttl": 300,
+    "rdata": [
+     "portal.example.com.edgekey.net."
+    ]
+   },
+   {
+    "name": "origin-www.example.com",
+    "type": "A",
+    "ttl": 300,
+    "rdata": [
+     "198.51.100.10"
+    ]
+   },
+   {
+    "name": "origin-intranet.example.com",
+    "type": "A",
+    "ttl": 300,
+    "rdata": [
+     "198.51.100.11"
+    ]
+   },
+   {
+    "name": "origin-portal.example.com",
+    "type": "A",
+    "ttl": 300,
+    "rdata": [
+     "198.51.100.12"
+    ]
+   },
+   {
+    "name": "vpn.example.com",
+    "type": "A",
+    "ttl": 300,
+    "rdata": [
+     "198.51.100.1"
+    ]
+   },
+   {
+    "name": "scada.example.com",
+    "type": "A",
+    "ttl": 300,
+    "rdata": [
+     "198.51.100.20"
+    ]
+   },
+   {
+    "name": "admin.example.com",
+    "type": "A",
+    "ttl": 300,
+    "rdata": [
+     "198.51.100.30"
+    ]
+   },
+   {
+    "name": "shop.example.com",
+    "type": "CNAME",
+    "ttl": 300,
+    "rdata": [
+     "shop.saas-vendor.test."
+    ]
+   },
+   {
+    "name": "old.example.com",
+    "type": "CNAME",
+    "ttl": 300,
+    "rdata": [
+     "old-app.cloud-host.test."
+    ]
+   },
+   {
+    "name": "unused.example.com",
+    "type": "A",
+    "ttl": 300,
+    "rdata": [
+     "198.51.100.99"
+    ]
+   },
+   {
+    "name": "internal.example.com",
+    "type": "A",
+    "ttl": 300,
+    "rdata": [
+     "10.1.1.1"
+    ]
+   },
+   {
+    "name": "_dmarc.example.com",
+    "type": "TXT",
+    "ttl": 300,
+    "rdata": [
+     "v=DMARC1; p=reject"
+    ]
+   },
+   {
+    "name": "lab.example.com",
+    "type": "NS",
+    "ttl": 300,
+    "rdata": [
+     "ns1.lab-dns.test."
+    ]
+   }
+  ]
+ },
+ "/papi/v1/groups": {
+  "groups": {
+   "items": [
+    {
+     "groupId": "grp_1",
+     "groupName": "Main",
+     "contractIds": [
+      "ctr_1"
+     ]
+    }
+   ]
+  }
+ },
+ "/papi/v1/properties": {
+  "properties": {
+   "items": [
+    {
+     "propertyId": "prp_1",
+     "propertyName": "www",
+     "productionVersion": 3,
+     "contractId": "ctr_1",
+     "groupId": "grp_1"
+    },
+    {
+     "propertyId": "prp_2",
+     "propertyName": "intranet",
+     "productionVersion": 3,
+     "contractId": "ctr_1",
+     "groupId": "grp_1"
+    },
+    {
+     "propertyId": "prp_3",
+     "propertyName": "portal",
+     "productionVersion": 3,
+     "contractId": "ctr_1",
+     "groupId": "grp_1"
+    }
+   ]
+  }
+ },
+ "/appsec/v1/configs": {
+  "configurations": [
+   {
+    "id": 77,
+    "name": "Main WAF",
+    "latestVersion": 6,
+    "productionVersion": 5,
+    "productionHostnames": [
+     "www.example.com",
+     "intranet.example.com",
+     "portal.example.com"
+    ]
+   }
+  ]
+ },
+ "/papi/v1/properties/prp_1/versions/3/hostnames": {
+  "hostnames": {
+   "items": [
+    {
+     "cnameFrom": "www.example.com",
+     "cnameTo": "www.example.com.edgekey.net"
+    }
+   ]
+  }
+ },
+ "/papi/v1/properties/prp_1/versions/3/rules": {
+  "rules": {
+   "name": "default",
+   "behaviors": [
+    {
+     "name": "origin",
+     "options": {
+      "originType": "CUSTOMER",
+      "hostname": "origin-www.example.com"
+     }
+    }
+   ],
+   "criteria": [],
+   "children": []
+  }
+ },
+ "/papi/v1/properties/prp_2/versions/3/hostnames": {
+  "hostnames": {
+   "items": [
+    {
+     "cnameFrom": "intranet.example.com",
+     "cnameTo": "intranet.example.com.edgekey.net"
+    }
+   ]
+  }
+ },
+ "/papi/v1/properties/prp_2/versions/3/rules": {
+  "rules": {
+   "name": "default",
+   "behaviors": [
+    {
+     "name": "origin",
+     "options": {
+      "originType": "CUSTOMER",
+      "hostname": "origin-intranet.example.com"
+     }
+    }
+   ],
+   "criteria": [],
+   "children": []
+  }
+ },
+ "/papi/v1/properties/prp_3/versions/3/hostnames": {
+  "hostnames": {
+   "items": [
+    {
+     "cnameFrom": "portal.example.com",
+     "cnameTo": "portal.example.com.edgekey.net"
+    }
+   ]
+  }
+ },
+ "/papi/v1/properties/prp_3/versions/3/rules": {
+  "rules": {
+   "name": "default",
+   "behaviors": [
+    {
+     "name": "origin",
+     "options": {
+      "originType": "CUSTOMER",
+      "hostname": "origin-portal.example.com"
+     }
+    }
+   ],
+   "criteria": [],
+   "children": []
+  }
+ },
+ "/appsec/v1/export/configs/77/versions/5": {
+  "selectedHosts": [
+   "www.example.com",
+   "intranet.example.com",
+   "portal.example.com"
+  ],
+  "securityPolicies": [
+   {
+    "id": "pub_1",
+    "name": "Public",
+    "securityControls": {
+     "applyNetworkLayerControls": true
+    },
+    "ipGeoFirewall": {
+     "block": "blockSpecificIPGeo"
+    }
+   },
+   {
+    "id": "off_1",
+    "name": "Office only",
+    "securityControls": {
+     "applyNetworkLayerControls": true
+    },
+    "ipGeoFirewall": {
+     "block": "blockAllTrafficExceptAllowedIPs"
+    }
+   }
+  ],
+  "matchTargets": {
+   "websiteTargets": [
+    {
+     "id": 1,
+     "sequence": 1,
+     "hostnames": [
+      "www.example.com"
+     ],
+     "filePaths": [
+      "/*"
+     ],
+     "securityPolicy": {
+      "policyId": "pub_1"
+     },
+     "effectiveSecurityControls": {
+      "applyNetworkLayerControls": true
+     }
+    },
+    {
+     "id": 2,
+     "sequence": 2,
+     "hostnames": [
+      "intranet.example.com",
+      "portal.example.com"
+     ],
+     "filePaths": [
+      "/*"
+     ],
+     "securityPolicy": {
+      "policyId": "off_1"
+     },
+     "effectiveSecurityControls": {
+      "applyNetworkLayerControls": true
+     }
+    }
+   ]
+  }
+ },
+ "/appsec/v1/configs/77/versions/5/security-policies/off_1/ip-geo-firewall": {
+  "block": "blockAllTrafficExceptAllowedIPs",
+  "blockAllAction": "deny",
+  "ipControls": {
+   "allowedIPNetworkLists": {
+    "networkList": [
+     "100_OFFICE"
+    ]
+   }
+  }
+ },
+ "/network-list/v2/network-lists/100_OFFICE": {
+  "uniqueId": "100_OFFICE",
+  "name": "Office addresses",
+  "type": "IP",
+  "syncPoint": 4,
+  "elementCount": 2,
+  "productionActivationStatus": "ACTIVE",
+  "list": [
+   "203.0.113.0/25",
+   "203.0.113.128/25"
+  ]
+ }
+}

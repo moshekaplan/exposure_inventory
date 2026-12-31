@@ -1,0 +1,194 @@
+{% macro status(value) %}<span class="status {{ value }}">{{ status_labels[value] }}</span>{% endmacro %}
+{% macro asset_link(id) %}{% if id in names %}<a href="#{{ id|anchor }}">{{ names[id] }}</a>{% else %}{{ id }}{% endif %}{% endmacro %}
+{% macro asset_links(item) %}
+<p><b>Assets:</b>
+{% for id in item.get('assets', []) %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}</p>
+{% endmacro %}
+{% macro row(label, value) %}{% if value %}<tr><th scope="row">{{ label }}</th><td>{{ value if value is string or value is number else value|join(', ') }}</td></tr>{% endif %}{% endmacro %}
+{% macro expansion(label, side) %}
+<tr><th scope="row">{{ label }}</th><td>{% if side.negated %}<b>Everything except:</b> {% endif %}
+<ul>{% for leaf in side.expansion %}<li>{{ leaf.chain|chain }}{% if leaf.unresolved %} <em class="warn">{{ leaf.unresolved }}</em>{% endif %}</li>{% endfor %}</ul></td></tr>
+{% endmacro %}
+{% macro refs(label, kind, asset, field) %}
+{% if asset.evidence[kind] %}
+<tr><th scope="row">{{ label }}</th><td>{% for id in asset.evidence[kind] %}{% if id in evidence[kind] %}<a href="#{{ id }}">{{ evidence[kind][id][field] }}</a>{% else %}{{ id }} (from an earlier run){% endif %}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+{% endif %}
+{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{{ script_hash }}'; base-uri 'none'; form-action 'none'">
+<title>Internet-facing system inventory</title>
+<style>
+:root { color-scheme: light dark; --line: #8884; --panel: #8881; }
+body { font: 15px/1.5 system-ui, sans-serif; max-width: 1200px; margin: 0 auto; padding: 1rem; }
+h1 { margin-bottom: 0; } h2 { margin-top: 2.5rem; border-bottom: 1px solid var(--line); }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; vertical-align: top; padding: .3rem .6rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+th[scope=row] { width: 12rem; font-weight: 600; }
+ul { margin: 0; padding-left: 1.1rem; }
+details { border: 1px solid var(--line); border-radius: 6px; margin: .4rem 0; padding: .4rem .8rem; }
+[id] { scroll-margin-top: 4.5rem; }
+summary { cursor: pointer; overflow-wrap: anywhere; } details[open] > summary { margin-bottom: .5rem; }
+.cards { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
+.cards button { font: inherit; color: inherit; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .6rem 1rem; cursor: pointer; }
+.cards b { display: block; font-size: 1.6rem; line-height: 1.2; }
+.status { display: inline-block; border-radius: 4px; padding: 0 .5rem; font-size: .85rem; font-weight: 600; color: #fff; background: #555; }
+.exposed_direct { background: #b3261e; } .exposed_via_akamai { background: #a04a00; } .needs_review { background: #6b4fa0; } .restricted { background: #1b6e3c; }
+.muted { opacity: .75; } .warn { color: #b3261e; } @media (prefers-color-scheme: dark) { .warn { color: #ff9a90; } }
+.controls { position: sticky; top: 0; z-index: 1; background: Canvas; padding: .6rem 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.controls input { flex: 1 1 16rem; } .controls input, .controls select { font: inherit; padding: .3rem .5rem; }
+.banner { border-left: 4px solid #b3261e; background: var(--panel); padding: .6rem 1rem; margin: 1rem 0; }
+@media print { .controls, .cards button { position: static; } }
+</style>
+</head>
+<body>
+<h1>Internet-facing system inventory</h1>
+<p class="muted">Generated {{ report.generated_at }} &middot; Sensitive: this report describes your attack surface.</p>
+
+{% if not report.complete %}
+<div class="banner"><b>This inventory is incomplete.</b> Some sources were unavailable, so systems may be missing:
+<ul>{% for source in report.sources.values() if source.status != 'ok' %}<li>{{ source.label }}: {{ source.status }}{{ ' - ' ~ source.error if source.error is defined }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<div class="cards">
+{% for key, count in report.summary.by_status.items() %}
+<button type="button" data-status="{{ key }}"><b>{{ count }}</b>{{ status_labels[key] }}</button>
+{% endfor %}
+</div>
+<p>{{ report.summary.assets }} assets. {{ report.summary.matching_firewall_rules }} firewall rules allow sources outside RFC1918 and the trusted range.
+Hostnames and the addresses behind them are listed as separate, linked assets.
+{% if report.summary.excluded_private_partner_rules and report.settings.exclude_private_partner_sources %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}</p>
+
+<h2 id="changes">Changes</h2>
+{% set changes = report.changes %}
+{% if changes.baseline %}<p>This is the first run, so there is nothing to compare with.</p>
+{% else %}
+<p>Compared with the run of {{ changes.previous_run }}: {{ changes.new|length }} new, {{ changes.changed|length }} changed, {{ changes.removed|length }} removed, {{ report.summary.stale_assets }} stale.</p>
+<ul>
+{% for item in changes.new %}<li><b>New:</b> {{ asset_link(item.id) }} {{ status(item.status) }}{{ ' (seen before)' if item.reappeared }}</li>{% endfor %}
+{% for item in changes.changed %}<li><b>Changed:</b> {{ asset_link(item.id) }}
+<ul>{% for field, detail in item.details.items() %}<li>{{ field }}:
+{% if field == 'firewall_rules' %}{% for id in detail.added %}added {{ evidence.firewall_rules[id].name if id in evidence.firewall_rules else id }}; {% endfor %}{% for id in detail.removed %}removed {{ evidence.firewall_rules[id].name if id in evidence.firewall_rules else id }}; {% endfor %}
+{% elif field == 'status' %}{{ status(detail.before) }} &rarr; {{ status(detail.after) }}
+{% else %}{{ detail.before|join(', ') or 'none' }} &rarr; {{ detail.after|join(', ') or 'none' }}{% endif %}</li>{% endfor %}</ul></li>{% endfor %}
+{% for item in changes.removed %}<li><b>Removed:</b> {{ item.id }} (last seen {{ item.last_seen }})</li>{% endfor %}
+</ul>
+{% endif %}
+
+<h2 id="assets">Assets</h2>
+<div class="controls">
+<input id="search" type="search" placeholder="Search names, addresses, rules, Akamai configurations" aria-label="Search assets">
+<select data-filter="status" aria-label="Status"><option value="">All statuses</option>{% for key, label in status_labels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+<select data-filter="kind" aria-label="Kind"><option value="">All kinds</option>{% for key, label in kind_labels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+<select data-filter="technology" aria-label="Technology"><option value="">IT and OT</option><option>IT</option><option>OT</option><option>unclassified</option></select>
+<span id="count" class="muted" aria-live="polite"></span>
+</div>
+{% for asset in report.assets %}
+<details id="{{ asset.id|anchor }}" data-asset data-status="{{ asset.status }}" data-kind="{{ asset.kind }}" data-technology="{{ asset.technology.type }}" data-search="{{ search[asset.id] }}">
+<summary>{{ status(asset.status) }} <b>{{ asset.name }}</b> <span class="muted">{{ kind_labels[asset.kind] }} &middot; {{ asset.technology.type }}{{ '' if asset.technology.confirmed or asset.technology.type == 'unclassified' else ' (suggested)' }}{{ ' &middot; stale'|safe if asset.presence == 'stale' }}</span></summary>
+<table>
+<tr><th scope="row">Why</th><td><ul>{% for path in asset.paths %}<li>{{ status(path.status) }} <b>{{ path.route }}:</b> {{ path.reason }}</li>{% endfor %}</ul></td></tr>
+{{ row('Addresses', asset.addresses) }}
+{{ row('Internal systems (NAT)', asset.internal_systems) }}
+{% if asset.dns_chain %}<tr><th scope="row">DNS chain</th><td>{{ ([asset.name] + asset.dns_chain)|join(' → ') }}</td></tr>{% endif %}
+{{ row('Technology basis', asset.technology.basis) }}
+{{ row('Owner', asset.owner) }}{{ row('Notes', asset.notes) }}{{ row('Roles', asset.roles) }}{{ row('Tags', asset.tags) }}
+<tr><th scope="row">Seen</th><td>First {{ asset.first_seen }}, last {{ asset.last_seen }}; found by {{ asset.discovered_by|join(', ') }}</td></tr>
+{% if asset.related_assets %}<tr><th scope="row">Related assets</th><td>{% for id in asset.related_assets %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
+{% if asset.evidence.firewall_rules %}<tr><th scope="row">Firewall rules</th><td><ul>{% for item in asset.evidence.firewall_rules %}
+<li>{% if item.id in evidence.firewall_rules %}<a href="#{{ item.id }}">{{ evidence.firewall_rules[item.id].name }}</a>{% else %}{{ item.id }} (from an earlier run){% endif %}{% for chain in item.matched_through %}<br><span class="muted">destination: {{ chain|chain }}</span>{% endfor %}</li>{% endfor %}</ul></td></tr>{% endif %}
+{{ refs('NAT rules', 'nat_rules', asset, 'name') }}
+{{ refs('Firewall services', 'firewall_services', asset, 'service') }}
+{{ refs('DNS records', 'dns_records', asset, 'name') }}
+{{ refs('Akamai properties', 'akamai_properties', asset, 'name') }}
+{{ refs('Akamai security', 'akamai_waf', asset, 'config_name') }}
+{{ refs('Network lists', 'network_lists', asset, 'name') }}
+</table>
+</details>
+{% else %}<p>No assets were found.</p>
+{% endfor %}
+
+<h2 id="evidence">Evidence and reverse lookup</h2>
+<p>Each entry shows its source and the assets that depend on it.</p>
+
+<h3>Firewall rules ({{ evidence.firewall_rules|length }})</h3>
+{% for rule in evidence.firewall_rules.values() %}
+<details id="{{ rule.id }}"><summary><b>{{ rule.name }}</b> <span class="muted">{{ category_labels[rule.category] }} &middot; {{ rule.defined_in }} {{ rule.rulebase }}</span></summary>
+{{ asset_links(rule) }}
+<table>
+{{ row('Location', rule.xpath) }}{{ row('UUID', rule.uuid) }}{{ row('Description', rule.description) }}
+{{ row('Device groups', rule.applies_to_device_groups) }}
+<tr><th scope="row">Zones</th><td>{{ rule.from_zones|join(', ') }} &rarr; {{ rule.to_zones|join(', ') or 'same zone' }}</td></tr>
+{{ expansion('Source', rule.source) }}
+{{ row('Outside sources', rule.external_source_addresses) }}
+{{ expansion('Destination', rule.destination) }}
+{{ row('Applications', rule.applications) }}{{ row('Services', rule.services) }}{{ row('Ports', rule.ports) }}
+{% for key, value in rule.other_conditions.items() %}{{ row(key, value) }}{% endfor %}
+{% if rule.target_firewalls %}{{ row('Target firewalls', ('All except ' if rule.target_firewalls.negated else '') ~ (rule.target_firewalls.devices + rule.target_firewalls.tags)|join(', ')) }}{% endif %}
+{% if rule.earlier_deny_rules %}<tr><th scope="row">Earlier deny rules</th><td>{% for deny in rule.earlier_deny_rules %}{{ deny.name }} ({{ 'covers this rule' if deny.coverage == 'full' else 'may overlap' }}){{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
+</table></details>
+{% endfor %}
+
+<h3>NAT rules ({{ evidence.nat_rules|length }})</h3>
+{% for nat in evidence.nat_rules.values() %}
+<details id="{{ nat.id }}"><summary><b>{{ nat.name }}</b> <span class="muted">{{ nat.original_destination|join(', ') }} &rarr; {{ nat.translated_to|join(', ') }}</span></summary>
+{{ asset_links(nat) }}
+<table>{{ row('Kind', nat.kind) }}{{ row('Location', nat.xpath) }}{{ row('Translated port', nat.translated_port) }}{{ row('Unresolved', nat.unresolved) }}</table></details>
+{% endfor %}
+
+<h3>Firewall services ({{ evidence.firewall_services|length }})</h3>
+{% for item in evidence.firewall_services.values() %}
+<details id="{{ item.id }}"><summary><b>{{ item.service }}</b> <span class="muted">{{ item.name }} &middot; {{ item.interface }} ({{ item.zone }})</span></summary>
+{{ asset_links(item) }}
+<table>{{ row('Location', item.xpath) }}{{ row('Addresses', item.addresses) }}{{ row('Permitted sources', item.permitted_sources) }}</table></details>
+{% endfor %}
+
+<h3>Akamai properties ({{ evidence.akamai_properties|length }})</h3>
+{% for prop in evidence.akamai_properties.values() %}
+<details id="{{ prop.id }}"><summary><b>{{ prop.name }}</b> <span class="muted">{{ prop.property_id }} v{{ prop.version }}</span></summary>
+{{ asset_links(prop) }}
+<table>{{ row('Contract and group', [prop.contract, prop.group]) }}
+<tr><th scope="row">Hostnames</th><td><ul>{% for host, edge in prop.hostnames.items() %}<li>{{ host }} &rarr; {{ edge }}</li>{% endfor %}</ul></td></tr>
+<tr><th scope="row">Origins</th><td><ul>{% for origin in prop.origins %}<li>{{ origin.hostname or origin.unresolved or origin.type }} <span class="muted">(rule: {{ origin.rule }})</span></li>{% endfor %}</ul></td></tr>
+{% if prop.ip_conditions %}<tr><th scope="row">Client address rules</th><td><ul>{% for item in prop.ip_conditions %}<li>{{ item.rule }}: {% for c in item.conditions %}{{ c.operator }} {{ c['values']|join(', ') }} {% endfor %}</li>{% endfor %}</ul></td></tr>{% endif %}
+{{ row('Problems', prop.problems) }}</table></details>
+{% endfor %}
+
+<h3>Akamai security configurations by hostname ({{ evidence.akamai_waf|length }})</h3>
+{% for item in evidence.akamai_waf.values() %}
+<details id="{{ item.id }}"><summary><b>{{ item.hostname }}</b> <span class="muted">{{ item.config_name }} v{{ item.config_version }} &middot; {{ item.state }}</span></summary>
+{{ asset_links(item) }}
+<table>{{ row('Configuration', item.config_name ~ ' (ID ' ~ item.config_id ~ ', version ' ~ item.config_version ~ ')') }}{{ row('Reasons', item.reasons) }}
+{% for target in item.targets %}<tr><th scope="row">Match target {{ target.match_target }}</th><td>Policy {{ target.policy }} ({{ target.policy_id }}), {{ target.mode or 'no IP/Geo mode' }}, paths {{ target.paths|join(', ') }}: {{ target.state }}</td></tr>{% endfor %}
+{% if item.network_lists %}<tr><th scope="row">Network lists</th><td>{% for id in item.network_lists %}<a href="#{{ id }}">{{ evidence.network_lists[id].name or evidence.network_lists[id].list_id }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
+</table></details>
+{% endfor %}
+
+<h3>Akamai network lists ({{ evidence.network_lists|length }})</h3>
+{% for item in evidence.network_lists.values() %}
+<details id="{{ item.id }}"><summary><b>{{ item.name or item.list_id }}</b> <span class="muted">{{ item.list_id }} v{{ item.version }}</span></summary>
+{{ asset_links(item) }}
+<table>{{ row('Production status', item.production_status) }}{{ row('Elements', item.elements) }}{{ row('Outside trusted range', item.outside_trusted[:500]) }}{{ row('Problem', item.problem) }}</table></details>
+{% endfor %}
+
+<h3>DNS records used ({{ dns_records|length }})</h3>
+<table><thead><tr><th>Name</th><th>Type</th><th>Values</th><th>Zone</th><th>Assets</th></tr></thead><tbody>
+{% for record in dns_records %}
+<tr id="{{ record.id }}"><td>{{ record.name }}</td><td>{{ record.type }}</td><td>{{ record['values']|join(', ') }}</td><td>{{ record.zone }}</td><td>{% for id in record.get('assets', []) %}{{ asset_link(id) }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+{% endfor %}
+</tbody></table>
+
+<h2 id="sources">Sources and settings</h2>
+<table>
+{% for source in report.sources.values() %}
+<tr><th scope="row">{{ source.label }}</th><td>{{ source.status }}{% if source.origin is defined %} &middot; {{ source.origin }}{% endif %}{% if source.sha256 is defined %}<br>SHA-256 {{ source.sha256 }}, loaded {{ source.loaded_at }}{% if source.file_modified is defined %}, file modified {{ source.file_modified }}{% endif %}<br>Device groups: {{ source.device_groups|join(', ') }}{% endif %}
+{% if source.warnings %}<ul>{% for warning in source.warnings %}<li class="warn">{{ warning }}</li>{% endfor %}</ul>{% endif %}</td></tr>
+{% endfor %}
+{% for key, value in report.settings.items() %}<tr><th scope="row">{{ key|replace('_', ' ') }}</th><td>{{ value|join(', ') if value is sequence and value is not string else value }}</td></tr>{% endfor %}
+</table>
+<p class="muted">The firewall data shows what was committed in Panorama, which may not have been pushed to every firewall. Assets are never marked as restricted because data is missing.</p>
+<script>{{ script }}</script>
+</body>
+</html>

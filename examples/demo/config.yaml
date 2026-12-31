@@ -1,0 +1,27 @@
+# Runs entirely on the synthetic data in this directory; no network access or credentials needed.
+firewall:
+  source: file
+  xml_path: panorama.xml
+  zones:
+    external: [External]
+    partner: [Partner]
+
+trusted_public_ranges: [203.0.113.0/24]
+owned_public_ranges: [198.51.100.0/24]
+
+akamai:
+  source: file
+  data_path: akamai.json
+  origin_access_ranges: [192.0.2.0/24]
+
+dns:
+  hosts:
+    ftp.example.com: [198.51.100.40]
+    shop.saas-vendor.test: [151.101.1.1]
+    old-app.cloud-host.test: []
+
+classification:
+  overrides_path: overrides.yaml
+
+output:
+  directory: reports

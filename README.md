@@ -1,0 +1,89 @@
+# Exposure inventory
+
+Maintains an inventory of internet-facing IT and OT systems by combining:
+
+- **Panorama:** security rules, NAT rules, and services on the firewall itself
+- **Akamai Edge DNS:** every hostname in your zones
+- **Akamai Property Manager:** which origin server is behind each hostname
+- **Akamai Application Security:** which hostnames are limited to your trusted range
+
+Every conclusion links to the rules, records and Akamai configurations behind it. The tool only reads from these systems.
+
+## Try it
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -e '.[test]'
+.venv/bin/exposure-inventory -c examples/demo/config.yaml
+```
+
+The demo uses synthetic data and needs no credentials. Open `examples/demo/reports/inventory-latest.html`.
+
+## Set it up
+
+1. Copy `config.example.yaml` to `config.yaml`. Set your zones, trusted ranges and owned ranges.
+2. Export the **running** configuration from Panorama (*Panorama > Setup > Operations > Export named Panorama configuration snapshot*, `running-config.xml`). An export from a single firewall is rejected because it lacks the rules Panorama pushed.
+3. Create an Akamai API client with **read-only** access to Edge DNS, Application Security, Network Lists and Property Manager. Save its credentials in `~/.edgerc` and run `chmod 600 ~/.edgerc`.
+4. Add your Site Shield ranges to `akamai.origin_access_ranges`. Without them, origins that admit only Akamai are reported as directly exposed.
+5. Run `exposure-inventory -c config.yaml --check-config`, then `exposure-inventory -c config.yaml -v`.
+
+To read from Panorama directly, set `source: api` and `api_host`, and put the key of a read-only administrator in the `PANORAMA_API_KEY` environment variable. TLS certificates are always verified.
+
+## Keep it current
+
+Schedule the tool, for example with cron:
+
+```cron
+0 6 * * * cd /opt/exposure_inventory && .venv/bin/exposure-inventory -c config.yaml
+```
+
+With `source: file`, the firewall data is only as fresh as the last export. Each run compares itself with the previous one and reports new, changed and removed assets. `reports/state.json` holds the first- and last-seen dates, so back it up. Old timestamped reports are not deleted automatically.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Complete |
+| 2 | Could not run (configuration or state file problem) |
+| 3 | Finished, but a source failed or was incomplete |
+
+If a source fails, assets that depended on it and are missing from the run are kept and marked **stale**, not removed.
+
+## How to read the results
+
+| Status | Meaning |
+|---|---|
+| `exposed_direct` | The firewall admits outside sources, a firewall service is reachable, or DNS points to a system hosted elsewhere |
+| `exposed_via_akamai` | Reachable through Akamai without an IP restriction |
+| `needs_review` | Evidence is incomplete or conflicting |
+| `restricted` | Every known path is limited to the trusted range; potentially out of scope |
+| `no_exposure_found` | Known from DNS, but no path from outside was found |
+
+A hostname that Akamai restricts is still `exposed_direct` if its origin can be reached without Akamai. Hostnames and addresses are separate, linked assets, so counts are not a count of physical systems.
+
+### Which rules match
+
+Enabled allow rules from an external or partner zone (or `any`) match if **any part** of the source is outside RFC1918 and the trusted ranges. Address groups, tag-based groups, ranges, regions and FQDNs are expanded. Rules limited to the trusted range are listed separately, as evidence for `restricted`.
+
+### IT or OT
+
+Port, App-ID, zone and tag evidence gives a **suggestion** only. Confirm it in the overrides file:
+
+```yaml
+- match: scada.example.com     # hostname pattern, address or range
+  technology: OT               # IT or OT
+  owner: Plant engineering
+  notes: Confirmed 2026-01
+```
+
+## Limits
+
+- Panorama shows what was committed, not necessarily what was pushed. Rules created locally on a firewall are not visible.
+- External dynamic lists, built-in regions and dynamic group members registered at runtime are not in the export. Rules that depend on them are matched or sent to review, never dropped.
+- Earlier deny rules are reported. Only a single earlier rule that covers everything counts as blocking, and the asset then goes to review.
+- Akamai custom rules and Property Manager rules based on client addresses are flagged for review, not interpreted.
+- Subdomains delegated to other DNS providers are reported as warnings; their records cannot be listed.
+- This is configuration analysis. It does not scan or connect to the systems it finds.
+
+Reports describe your attack surface. They are written with owner-only permissions; store and share them accordingly.
+
+## Development
+
+Run the tests with `.venv/bin/python -m pytest`. Parts of the Panorama hierarchy handling are adapted from the CC0-licensed [palo_alto_firewall_analyzer](https://github.com/moshekaplan/palo_alto_firewall_analyzer).

@@ -1,0 +1,110 @@
+<?xml version="1.0"?>
+<config version="10.2.0" detail-version="10.2.9">
+  <shared>
+    <address>
+      <entry name="akamai-origin"><ip-netmask>192.0.2.0/24</ip-netmask></entry>
+      <entry name="office"><ip-netmask>203.0.113.0/24</ip-netmask></entry>
+      <entry name="www-origin"><ip-netmask>198.51.100.10</ip-netmask></entry>
+      <entry name="intranet-origin"><ip-netmask>198.51.100.11</ip-netmask></entry>
+      <entry name="portal-origin"><ip-netmask>198.51.100.12</ip-netmask></entry>
+      <entry name="scada-public"><ip-netmask>198.51.100.20</ip-netmask></entry>
+      <entry name="scada-internal"><ip-netmask>10.20.0.5</ip-netmask></entry>
+      <entry name="admin-public"><ip-netmask>198.51.100.30</ip-netmask></entry>
+      <entry name="ftp"><fqdn>ftp.example.com</fqdn></entry>
+      <entry name="partner-public"><ip-range>9.9.9.10-9.9.9.20</ip-range></entry>
+      <entry name="partner-private"><ip-netmask>10.99.0.0/16</ip-netmask></entry>
+      <entry name="tagged-host"><ip-netmask>198.51.100.50</ip-netmask><tag><member>published</member></tag></entry>
+    </address>
+    <address-group>
+      <entry name="akamai-origins"><static><member>www-origin</member><member>intranet-origin</member></static></entry>
+      <entry name="partners"><static><member>partner-group-a</member><member>partner-private</member></static></entry>
+      <entry name="partner-group-a"><static><member>partner-public</member></static></entry>
+      <entry name="published-hosts"><dynamic><filter>'published'</filter></dynamic></entry>
+    </address-group>
+    <service>
+      <entry name="tcp-502"><protocol><tcp><port>502</port></tcp></protocol></entry>
+    </service>
+  </shared>
+  <readonly><devices><entry name="localhost.localdomain"><device-group>
+    <entry name="Corp"/>
+    <entry name="Edge"><parent-dg>Corp</parent-dg></entry>
+  </device-group></entry></devices></readonly>
+  <devices><entry name="localhost.localdomain">
+    <template><entry name="Edge-Template"><config><devices><entry name="localhost.localdomain">
+      <network>
+        <interface><ethernet><entry name="ethernet1/1"><layer3>
+          <ip><entry name="198.51.100.1/24"/></ip>
+          <interface-management-profile>outside-mgmt</interface-management-profile>
+        </layer3></entry></ethernet></interface>
+        <profiles><interface-management-profile><entry name="outside-mgmt">
+          <https>yes</https><ping>yes</ping><permitted-ip><entry name="203.0.113.0/24"/></permitted-ip>
+        </entry></interface-management-profile></profiles>
+      </network>
+      <vsys><entry name="vsys1">
+        <zone><entry name="External"><network><layer3><member>ethernet1/1</member></layer3></network></entry></zone>
+        <global-protect><global-protect-portal><entry name="remote-access"><portal-config>
+          <local-address><interface>ethernet1/1</interface><ip><ipv4>198.51.100.1</ipv4></ip></local-address>
+        </portal-config></entry></global-protect-portal></global-protect>
+      </entry></vsys>
+    </entry></devices></config></entry></template>
+    <device-group>
+      <entry name="Corp">
+        <pre-rulebase><security><rules>
+          <entry name="akamai-to-origins" uuid="11111111-0000-0000-0000-000000000001">
+            <from><member>External</member></from><to><member>DMZ</member></to>
+            <source><member>akamai-origin</member></source><destination><member>akamai-origins</member></destination>
+            <application><member>ssl</member></application><service><member>service-https</member></service><action>allow</action>
+          </entry>
+        </rules></security></pre-rulebase>
+      </entry>
+      <entry name="Edge">
+        <pre-rulebase>
+          <security><rules>
+            <entry name="portal-any" uuid="11111111-0000-0000-0000-000000000002">
+              <from><member>External</member></from><to><member>DMZ</member></to>
+              <source><member>any</member></source><destination><member>portal-origin</member></destination>
+              <application><member>ssl</member></application><service><member>service-https</member></service><action>allow</action>
+            </entry>
+            <entry name="partner-scada" uuid="11111111-0000-0000-0000-000000000003">
+              <from><member>Partner</member></from><to><member>OT</member></to>
+              <source><member>partners</member></source><destination><member>scada-public</member></destination>
+              <application><member>modbus</member></application><service><member>tcp-502</member></service><action>allow</action>
+            </entry>
+            <entry name="partner-internal-only" uuid="11111111-0000-0000-0000-000000000004">
+              <from><member>Partner</member></from><to><member>DMZ</member></to>
+              <source><member>partner-private</member></source><destination><member>10.30.0.0/24</member></destination>
+              <application><member>any</member></application><service><member>any</member></service><action>allow</action>
+            </entry>
+            <entry name="office-admin" uuid="11111111-0000-0000-0000-000000000005">
+              <from><member>External</member></from><to><member>DMZ</member></to>
+              <source><member>office</member></source><destination><member>admin-public</member></destination>
+              <application><member>ssh</member></application><service><member>application-default</member></service><action>allow</action>
+            </entry>
+            <entry name="public-ftp" uuid="11111111-0000-0000-0000-000000000006">
+              <from><member>any</member></from><to><member>DMZ</member></to>
+              <source><member>any</member></source><destination><member>ftp</member></destination>
+              <application><member>ftp</member></application><service><member>application-default</member></service><action>allow</action>
+            </entry>
+            <entry name="published" uuid="11111111-0000-0000-0000-000000000007">
+              <from><member>External</member></from><to><member>DMZ</member></to>
+              <source><member>any</member></source><destination><member>published-hosts</member></destination>
+              <application><member>web-browsing</member></application><service><member>service-http</member></service><action>allow</action>
+            </entry>
+            <entry name="old-disabled" uuid="11111111-0000-0000-0000-000000000008">
+              <from><member>External</member></from><to><member>DMZ</member></to>
+              <source><member>any</member></source><destination><member>198.51.100.99</member></destination>
+              <application><member>any</member></application><service><member>any</member></service><action>allow</action><disabled>yes</disabled>
+            </entry>
+          </rules></security>
+          <nat><rules>
+            <entry name="scada-nat">
+              <from><member>Partner</member></from><to><member>External</member></to>
+              <source><member>any</member></source><destination><member>scada-public</member></destination>
+              <destination-translation><translated-address>scada-internal</translated-address><translated-port>502</translated-port></destination-translation>
+            </entry>
+          </rules></nat>
+        </pre-rulebase>
+      </entry>
+    </device-group>
+  </entry></devices>
+</config>

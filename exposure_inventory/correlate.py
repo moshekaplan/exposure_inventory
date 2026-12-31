@@ -70,7 +70,11 @@ class Correlator:
         appsec_complete,
         ignored_rules=frozenset(),
     ):
-        self.fw = fw.FirewallView(firewalls, config, ignored_rules)
+        # An unreadable firewall may publish addresses outside the configured ranges, so then keep everything.
+        own_only = config.exclude_external_systems and bool(config.owned_public_ranges) and firewalls_complete
+        self.fw = fw.FirewallView(firewalls, config, ignored_rules, own_only)
+        self.excluded_hosts = {}
+        self._own_by_rule = set()
         self._rules = [rule for rule in self.fw.rules if rule.id not in ignored_rules]
         self._firewalls_complete = firewalls_complete
         self._appsec_complete = appsec_complete
@@ -123,7 +127,11 @@ class Correlator:
             if rule.category in (PRIVATE_ONLY, PRIVATE_PARTNER_ONLY) or rule.destination.negated:
                 continue
             for leaf in rule.destination.leaves:
-                if leaf.kind == "fqdn" and not self.fw.is_unroutable(rule, leaf.addresses):
+                if leaf.kind != "fqdn" or self.fw.is_external(rule, leaf):
+                    continue
+                if not self.fw.is_unroutable(rule, leaf.addresses):
+                    if leaf.addresses:
+                        self._own_by_rule.add(leaf.value)
                     names.setdefault(leaf.value, set()).add(rule.source_key)
         return names
 
@@ -166,14 +174,21 @@ class Correlator:
         asset.sources |= sources | {r.source_key for r in view.records}
         asset.dns_chain = view.chain
         asset.records = {r.id: r for r in view.records}
-        self.assets[asset.id] = asset
         if "*" in name:
             asset.roles.add("wildcard")
 
         properties = self._properties_for(name)
         protections = self.appsec.for_host(name)
         on_akamai = view.edge or bool(properties) or bool(protections)
-        for address in view.addresses:
+        own = [address for address in view.addresses if self.fw.is_own(IPSet.parse(address))]
+        if view.addresses and not own and not on_akamai and name not in self._own_by_rule:
+            self.excluded_hosts[name] = asset
+            return asset
+        self.assets[asset.id] = asset
+        if len(own) < len(view.addresses):
+            asset.roles.add("also points outside your ranges" if own else "points outside your ranges")
+        # Behind Akamai, an outside address still matters, because it can bypass the restrictions there.
+        for address in view.addresses if on_akamai else own:
             self._direct(asset, IPSet.parse(address), address)
         if on_akamai:
             self._akamai(asset, view, properties)
@@ -325,20 +340,21 @@ class Correlator:
         for rule in self._rules:
             if rule.category in (PRIVATE_ONLY, PRIVATE_PARTNER_ONLY):
                 continue
-            if rule.destination.is_broad:
+            if rule.destination.is_broad and not self.fw.is_external_broad(rule):
                 self._broad(rule)
             for leaf in rule.destination.leaves if not rule.destination.negated else ():
+                if self.fw.is_external(rule, leaf):
+                    continue
                 if leaf.kind == "fqdn":
-                    if f"host:{leaf.value}" not in self.assets:
-                        continue
-                    self._fqdn_destination(rule, leaf)
+                    if f"host:{leaf.value}" in self.assets:
+                        self._fqdn_destination(rule, leaf)
                     groups = [IPSet.parse(a) for a in leaf.addresses.to_strings()]
                 elif leaf.addresses.covers_a_whole_family():
                     groups = []
                 else:
                     groups = [leaf.addresses] if leaf.addresses else []
-                for addresses in groups:
-                    if self.fw.is_unroutable(rule, addresses):
+                for addresses in map(self.fw.own_part, groups):
+                    if not addresses or self.fw.is_unroutable(rule, addresses):
                         continue
                     self._address_asset(addresses, rule.source_key).tags.update(leaf.tags)
                 if leaf.unresolved and leaf.kind != "fqdn":
@@ -362,7 +378,8 @@ class Correlator:
             asset.path(NEEDS_REVIEW, "direct", f"{reason}, but its destination {leaf.value} does not resolve")
         elif not self.dns.lookup(leaf.value).edge:
             for address in leaf.addresses.to_strings():
-                self._direct(asset, IPSet.parse(address), address)
+                if self.fw.is_own(IPSet.parse(address)):
+                    self._direct(asset, IPSet.parse(address), address)
 
     def _broad(self, rule):
         zones = ", ".join(rule.to_zones) or "any"
@@ -388,7 +405,7 @@ class Correlator:
     def _nat_destinations(self):
         """Adds individually published addresses that rules cover only through a range or 'any'."""
         for nat in self.fw.nat_rules:
-            if not nat.original or nat.original.covers_a_whole_family():
+            if not nat.original or nat.original.covers_a_whole_family() or not self.fw.is_own(nat.original):
                 continue
             if fw.worst(m.state for m in self.fw.matches(nat.original)) not in (fw.UNROUTABLE, fw.NONE):
                 self._address_asset(nat.original, nat.source_key)

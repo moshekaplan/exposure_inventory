@@ -118,6 +118,7 @@ def render(report):
     evidence = report["evidence"]
     everything = report["assets"] + report["suppressed_assets"]
     used = {i for a in everything for i in a["evidence"]["dns_records"]}
+    used |= {i for host in report["excluded_external_hosts"] for i in host["dns_records"]}
     return environment.get_template("template.html.j2").render(
         report=report,
         evidence=evidence,

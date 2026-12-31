@@ -101,6 +101,7 @@ class Config:
     owned_public_ranges: list
     overrides: list = field(default_factory=list)
     suppressions: list = field(default_factory=list)
+    exclude_external_systems: bool = True
 
     @property
     def trusted(self):
@@ -280,6 +281,7 @@ def load_config(path):
         "suppress",
         "trusted_public_ranges",
         "owned_public_ranges",
+        "exclude_external_systems",
     }
     unknown = sorted(set(raw) - allowed)
     if unknown:
@@ -301,7 +303,11 @@ def load_config(path):
     ]
     _require_unique("dns_sources", dns_sources)
 
+    exclude_external = raw.get("exclude_external_systems", True)
+    if not isinstance(exclude_external, bool):
+        raise ConfigError("'exclude_external_systems' must be true or false")
     config = Config(
+        exclude_external_systems=exclude_external,
         firewalls=firewalls,
         dns_sources=dns_sources,
         akamai=_section(AkamaiConfig, "akamai", raw.get("akamai")),

@@ -42,6 +42,8 @@ def main(argv=None):
             return EXIT_OK
         if not config.trusted_public_ranges:
             logging.warning("No trusted_public_ranges are configured, so no system can be marked as restricted.")
+        if config.exclude_external_systems and not config.owned_public_ranges:
+            logging.warning("No owned_public_ranges are configured, so systems of others cannot be told from yours.")
         return execute(config)
     except (ConfigError, snapshot.StateError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

@@ -155,8 +155,9 @@ def run(config, now, client=None, resolver=None):
             ignored_rules=ignored_rules,
         )
 
+    complete = correlator()
     selected, suppressed_rules, matched = suppress.select(
-        config.suppressions, firewalls, lambda ignored: correlator(ignored).run()
+        config.suppressions, firewalls, lambda ignored: (correlator(ignored) if ignored else complete).run()
     )
     assets = [
         {**to_record(asset, config), "suppressed_by": labels, "suppressed_rules": rules}
@@ -172,7 +173,7 @@ def run(config, now, client=None, resolver=None):
             if not ids:
                 log.warning("Suppression of %s matches nothing; it may be misspelled or outdated", suppression.label)
 
-    view = correlator().fw
+    view = complete.fw
     evidence = {
         "firewall_rules": {r.id: r.to_evidence() for r in view.rules},
         "nat_rules": {n.id: n.to_evidence() for n in view.nat_rules},
@@ -186,9 +187,10 @@ def run(config, now, client=None, resolver=None):
     for settings, data in firewalls:
         any_excluded = False
         for rule in data.rules:
-            excluded, everything = view.excluded_destinations(rule)
+            excluded, external, everything = view.excluded_destinations(rule)
             evidence["firewall_rules"][rule.id].update(
                 excluded_destinations=excluded,
+                external_destinations=external,
                 all_destinations_excluded=everything,
                 suppressed_by=suppressed_rules.get(rule.id, []),
             )
@@ -199,6 +201,12 @@ def run(config, now, client=None, resolver=None):
                 f"Private destinations of rules from zone '{zone}' were excluded, but the configuration does not show "
                 "the zone's interface addresses, so tunnels or upstream NAT could not be ruled out.",
             )
+    for nat in view.nat_outside_ranges:
+        _warn(
+            sources[nat.source_key],
+            f"NAT rule '{nat.name}' publishes {', '.join(nat.original.to_strings())}, which is not in "
+            "owned_public_ranges. It is treated as yours because it leads to an internal system.",
+        )
     return {
         "schema_version": SCHEMA_VERSION,
         "tool_version": __version__,
@@ -207,8 +215,18 @@ def run(config, now, client=None, resolver=None):
         "settings": {
             "trusted_public_ranges": config.trusted_public_ranges,
             "owned_public_ranges": config.owned_public_ranges,
+            "exclude_external_systems": config.exclude_external_systems,
             "akamai_origin_access_ranges": config.akamai.origin_access_ranges,
         },
+        "excluded_external_hosts": [
+            {
+                "name": name,
+                "addresses": asset.addresses.to_strings(),
+                "dns_chain": asset.dns_chain,
+                "dns_records": sorted(asset.records),
+            }
+            for name, asset in sorted(complete.excluded_hosts.items())
+        ],
         "suppressions": [{**vars(s), "label": s.label, "matched": ids} for s, ids in matched.items()],
         "sources": sources,
         "assets": assets,
@@ -254,6 +272,8 @@ def finish(report, changes, stale):
             r["name"] for r in rules if r["category"] == policy.PRIVATE_PARTNER_ONLY
         ),
         "excluded_private_destination_rules": sorted(r["name"] for r in rules if r["excluded_destinations"]),
+        "external_destination_rules": sorted(r["name"] for r in rules if r["external_destinations"]),
+        "excluded_external_hosts": len(report["excluded_external_hosts"]),
         "potentially_out_of_scope": statuses.get(RESTRICTED, 0),
         "needs_review": statuses.get(NEEDS_REVIEW, 0),
     }

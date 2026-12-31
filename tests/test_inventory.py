@@ -49,7 +49,6 @@ def test_demo_statuses(demo):
         "vpn": "exposed_direct",
         "scada": "exposed_direct",
         "ftp": "exposed_direct",
-        "shop": "exposed_direct",
         "admin": "restricted",
         "old": "needs_review",
         "unused": "no_exposure_found",
@@ -121,12 +120,12 @@ def test_failed_source_keeps_assets_as_stale(demo, capsys):
     assert cli.main(config) == cli.EXIT_INCOMPLETE
     report = demo_report(demo)
     assets = by_id(report)
-    assert not report["complete"] and assets["host:shop.example.com"]["presence"] == "stale"
-    assert not any(c["id"] == "host:shop.example.com" for c in report["changes"]["removed"])
+    assert not report["complete"] and assets["host:unused.example.com"]["presence"] == "stale"
+    assert not any(c["id"] == "host:unused.example.com" for c in report["changes"]["removed"])
     assert "incomplete" in (demo / "reports" / "inventory-latest.html").read_text()
     (demo / "gone.json").rename(demo / "akamai.json")
     assert cli.main(config) == 0
-    assert by_id(demo_report(demo))["host:shop.example.com"]["presence"] == "current"
+    assert by_id(demo_report(demo))["host:unused.example.com"]["presence"] == "current"
 
 
 def test_firewall_failure_never_yields_restricted_or_clear(demo):
@@ -254,7 +253,9 @@ def test_rule_that_uses_the_post_nat_address(env):
 
 
 def test_partner_access_to_the_internet_is_not_an_exposed_system(env):
-    _, assets = run(env(panorama(group_xml("DG", rule("out", "9.9.9.9", "any", "Partner", "External")))))
+    xml = panorama(group_xml("DG", rule("out", "9.9.9.9", "any", "Partner", "External")))
+    assert run(env(xml))[1] == {}
+    _, assets = run(env(xml, settings="exclude_external_systems: false\n"))
     assert assets["broad:Any address in zone External"]["status"] == "needs_review"
 
 

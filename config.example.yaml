@@ -25,10 +25,14 @@ firewall:
 trusted_public_ranges:
   - 203.0.113.0/24
 
-# Public ranges behind the firewall. Other public addresses without a firewall rule are presumed
-# to be hosted elsewhere. The trusted ranges and NAT addresses are included automatically.
+# All your public ranges. Together with RFC1918 they define which systems are yours. The trusted
+# ranges, addresses of the firewall itself and NAT addresses of internal systems are included.
 owned_public_ranges:
   - 198.51.100.0/24
+
+# Leave out systems outside those ranges: rules that lead to them, and hostnames that point to them.
+# The report still lists what was left out. Set to false to include systems hosted elsewhere.
+exclude_external_systems: true
 
 akamai:
   enabled: true

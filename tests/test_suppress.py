@@ -31,10 +31,10 @@ RULES = (
 def go(tmp_path):
     state = [snapshot.load(tmp_path / "none")]
 
-    def run(suppress="[]", rules=RULES):
+    def run(suppress="[]", rules=RULES, settings=""):
         (tmp_path / "pan.xml").write_text(panorama(group_xml("DG", rules)))
         (tmp_path / "zone").write_text(ZONE)
-        (tmp_path / "c.yaml").write_text(f"{BASE}suppress: {suppress}\n")
+        (tmp_path / "c.yaml").write_text(f"{BASE}suppress: {suppress}\n{settings}")
         report = pipeline.run(load_config(tmp_path / "c.yaml"), "2026-01-01T00:00:00+00:00", resolver=OfflineResolver())
         state[0], changes, stale = snapshot.apply(
             report["assets"], state[0], "2026-01-01T00:00:00+00:00", pipeline.incomplete_sources(report)
@@ -61,7 +61,7 @@ def test_suppressed_rule_never_makes_a_system_look_safe(go):
     evidence = next(r for r in report["evidence"]["firewall_rules"].values() if r["name"] == "web")
     assert evidence["suppressed_by"] == ["rule web"] and "address:198.51.100.7" in evidence["assets"]
     assert report["suppressions"][0]["matched"] == [evidence["id"]]
-    assert report["summary"]["matching_firewall_rules"] == 3
+    assert report["summary"]["matching_firewall_rules"] == 2
 
 
 def test_other_exposure_keeps_the_system_listed(go):
@@ -73,7 +73,7 @@ def test_other_exposure_keeps_the_system_listed(go):
 
 
 def test_address_covered_only_by_a_suppressed_rule_is_not_presumed_hosted_elsewhere(go):
-    report = go("[{rule: else*}]")
+    report = go("[{rule: else*}]", settings="exclude_external_systems: false")
     assert set(statuses(report, "suppressed_assets")) == {"address:192.0.2.77", "host:cdn.example.com"}
 
 
@@ -136,7 +136,7 @@ def test_html_and_cli(tmp_path, capsys):
     assert "address:198.51.100.12" in hidden
     assert sum(i.startswith("firewall_service:") for i in hidden) == 2
     ids = [a["id"] for a in report["assets"] + report["suppressed_assets"]]
-    assert len(ids) == len(set(ids)) == 24
+    assert len(ids) == len(set(ids)) == 23
 
 
 @pytest.mark.parametrize(

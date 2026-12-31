@@ -38,8 +38,11 @@ def worst(states):
 
 
 class FirewallView:
-    def __init__(self, firewalls, config, ignored=frozenset()):
-        """`firewalls` holds (FirewallSettings, FirewallData) tuples, `ignored` the IDs of suppressed rules."""
+    def __init__(self, firewalls, config, ignored=frozenset(), own_only=False):
+        """`firewalls` holds (FirewallSettings, FirewallData) tuples, `ignored` the IDs of suppressed rules.
+
+        `own_only` treats destinations outside RFC1918 and the organization's public space as not its systems.
+        """
         self._ignored = ignored
         self.rules = [rule for _, data in firewalls for rule in data.rules]
         self.nat_rules = [nat for _, data in firewalls for nat in data.nat_rules]
@@ -56,6 +59,19 @@ class FirewallView:
                 self.nat_targets = self.nat_targets | nat.translated
         for service in self.services:
             self.behind = self.behind | service.addresses
+        self._own, self.nat_outside_ranges = None, []
+        if own_only:
+            base = RFC1918 | config.owned
+            self._own = base
+            for service in self.services:
+                self._own = self._own | service.addresses
+            for nat in self.nat_rules:
+                # An address that leads to an internal system is yours, even if its range is not configured.
+                leads_inside = nat.translated.overlaps(base) or nat.unresolved
+                if nat.original and leads_inside and not nat.original.covers_a_whole_family():
+                    self._own = self._own | nat.original
+                    if not nat.original.issubset(base):
+                        self.nat_outside_ranges.append(nat)
         self._broad_rules = [rule for rule in self.rules if rule.destination.is_broad]
         self._leaf_index = IntervalIndex(
             [
@@ -79,6 +95,31 @@ class FirewallView:
         """True for rules whose destination is itself an external zone, such as partner internet access."""
         return bool(rule.to_zones) and set(rule.to_zones) <= set(self._context[rule.source_key][0].external_zones)
 
+    def is_own(self, addresses):
+        return self._own is None or addresses.overlaps(self._own)
+
+    def own_part(self, addresses):
+        return addresses if self._own is None else addresses & self._own
+
+    def is_external(self, rule, leaf):
+        """True if a destination is certainly not one of the organization's systems."""
+        if self._own is None:
+            return False
+        if leaf.addresses and not leaf.addresses.covers_a_whole_family():
+            if leaf.addresses.overlaps(self._own):
+                return False
+            if not leaf.unresolved:
+                return True
+        # The addresses are open or unknown, but the rule only leads back out of the firewall.
+        return self.leads_outside(rule)
+
+    def is_external_broad(self, rule):
+        """The same for a rule whose destination is 'any' or 'everything except ...'."""
+        if self._own is None:
+            return False
+        only_others = not rule.destination.unresolved and not rule.destination.addresses.overlaps(self._own)
+        return only_others or self.leads_outside(rule)
+
     def private_path(self, rule):
         """Why private destinations may be reachable from the rule's external zones, or ''."""
         settings, data = self._context[rule.source_key]
@@ -96,9 +137,19 @@ class FirewallView:
         )
 
     def excluded_destinations(self, rule):
-        """Returns (excluded addresses, whether the rule has no other destination)."""
-        if rule.destination.negated or RULE_STATE[rule.category] == PRIVATE:
-            return [], False
+        """Returns (unroutable private ones, external ones, whether the rule has no other destination)."""
+        if RULE_STATE[rule.category] == PRIVATE:
+            return [], [], False
+        if rule.destination.negated:
+            external = self.is_external_broad(rule)
+            return [], [f"everything except {', '.join(rule.destination.names)}"] if external else [], external
+        others = [self.is_external(rule, leaf) for leaf in rule.destination.leaves]
+        external = [
+            a
+            for leaf, other in zip(rule.destination.leaves, others, strict=True)
+            if other
+            for a in ([leaf.value] if leaf.value == "any" or not leaf.addresses else leaf.addresses.to_strings())
+        ]
         hits = [not leaf.unresolved and self.is_unroutable(rule, leaf.addresses) for leaf in rule.destination.leaves]
         excluded = [
             a
@@ -106,7 +157,8 @@ class FirewallView:
             if hit
             for a in leaf.addresses.to_strings()
         ]
-        return list(dict.fromkeys(excluded)), bool(hits) and all(hits)
+        everything = bool(hits) and all(hit or other for hit, other in zip(hits, others, strict=True))
+        return list(dict.fromkeys(excluded)), list(dict.fromkeys(external)), everything
 
     def rule_state(self, rule, addresses=None):
         """The state of one rule for a destination, and why."""

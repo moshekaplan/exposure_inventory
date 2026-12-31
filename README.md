@@ -116,7 +116,7 @@ If a source fails, assets that depended on it and are missing from the run are k
 
 | Status | Meaning |
 |---|---|
-| `exposed_direct` | The firewall admits outside sources, a firewall service is reachable, or DNS points to a system hosted elsewhere |
+| `exposed_direct` | The firewall admits outside sources, a firewall service is reachable, or (if external systems are included) DNS points to a system hosted elsewhere |
 | `exposed_via_akamai` | Reachable through Akamai without an IP restriction |
 | `needs_review` | Evidence is incomplete or conflicting |
 | `restricted` | Every known path is limited to the trusted range; potentially out of scope |
@@ -127,6 +127,18 @@ A hostname that Akamai restricts is still `exposed_direct` if its origin can be 
 ### Which rules match
 
 Enabled allow rules from an external or partner zone (or `any`) match if **any part** of the source is outside RFC1918 and the trusted ranges. Address groups, tag-based groups, ranges, regions and FQDNs are expanded. Rules limited to the trusted range are listed separately, as evidence for `restricted`.
+
+### Which systems are yours
+
+Only systems in RFC1918 or your `owned_public_ranges` are reported. The trusted ranges, the firewall's own addresses and NAT addresses that lead to internal systems count as yours too. Left out are:
+
+- rule destinations elsewhere, such as a rule from any zone to a cloud service. Of a range that is partly yours, only your part is reported.
+- rules with an open or unknown destination that lead only to external zones
+- hostnames whose addresses are all elsewhere, such as an alias to a SaaS provider
+
+Some hostnames stay even if they lead elsewhere: those served through Akamai, and those that do not resolve, which may be open to takeover. The report lists everything left out under "Not your systems". Check it once for a range you forgot to configure.
+
+Nothing is left out if `owned_public_ranges` is empty or a firewall could not be read. Set `exclude_external_systems: false` to include systems hosted elsewhere.
 
 ### Private destinations
 

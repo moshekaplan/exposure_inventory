@@ -219,6 +219,7 @@ def run(config, now, client=None, resolver=None):
             "trusted_public_ranges": config.trusted_public_ranges,
             "owned_public_ranges": config.owned_public_ranges,
             "exclude_external_systems": config.exclude_external_systems,
+            "tls_certificates_checked": config.akamai.verify_tls,
             "akamai_origin_access_ranges": config.akamai.origin_access_ranges,
         },
         "excluded_external_hosts": [

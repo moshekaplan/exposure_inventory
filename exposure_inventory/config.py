@@ -27,6 +27,8 @@ class FirewallSettings:
     exclude_private_partner_sources: bool = True
     exclude_private_external_destinations: bool = True
     options: Any = None
+    # Not annotated, so that it is no setting of the file: only --no-verify-ssl can change it.
+    verify_tls = True
 
     @property
     def key(self):
@@ -75,6 +77,8 @@ class AkamaiConfig:
     account_switch_key: str = ""
     zones: list = field(default_factory=list)
     origin_access_ranges: list = field(default_factory=list)
+    # Not annotated, for the same reason as in FirewallSettings.
+    verify_tls = True
 
 
 @dataclass
@@ -102,6 +106,10 @@ class Config:
     overrides: list = field(default_factory=list)
     suppressions: list = field(default_factory=list)
     exclude_external_systems: bool = True
+
+    def disable_tls_verification(self):
+        for section in (self.akamai, *self.firewalls):
+            section.verify_tls = False
 
     @property
     def trusted(self):

@@ -36,6 +36,7 @@ class ApiClient:
         self._base = f"https://{host.strip().strip('/')}"
         self._switch_key = config.account_switch_key
         self._sleep = sleep
+        self._verify = config.verify_tls
         self._session = requests.Session()
         self._session.auth = auth
         self._session.headers["Accept"] = "application/json"
@@ -48,9 +49,17 @@ class ApiClient:
         for attempt in range(attempts):
             last = attempt == attempts - 1
             try:
-                response = self._session.get(self._base + path, params=params, timeout=(10, 120), allow_redirects=False)
+                # Session.verify would be overruled by REQUESTS_CA_BUNDLE, so this is set for each request.
+                response = self._session.get(
+                    self._base + path,
+                    params=params,
+                    timeout=(10, 120),
+                    allow_redirects=False,
+                    verify=self._verify,
+                )
             except requests.RequestException as exc:
-                if last:
+                # A rejected certificate will be rejected again.
+                if last or isinstance(exc, requests.exceptions.SSLError):
                     raise AkamaiError(f"GET {path} failed: {type(exc).__name__}") from exc
                 self._sleep(2**attempt)
                 continue

@@ -45,7 +45,7 @@ There is no need to activate the virtual environment. Below, `exposure-inventory
 4. Add your Site Shield ranges to `akamai.origin_access_ranges`. Without them, origins that admit only Akamai are reported as directly exposed.
 5. Run `exposure-inventory -c config.yaml --check-config`, then `exposure-inventory -c config.yaml -v`.
 
-To read from Panorama directly, set `source: api` and `api_host`, and put the key of a read-only administrator in the `PANORAMA_API_KEY` environment variable. TLS certificates are always verified. To set the key for the current session:
+To read from Panorama directly, set `source: api` and `api_host`, and put the key of a read-only administrator in the `PANORAMA_API_KEY` environment variable. To set the key for the current session:
 
 ```powershell
 $env:PANORAMA_API_KEY = Read-Host "API key"    # Windows (PowerShell)
@@ -54,6 +54,13 @@ $env:PANORAMA_API_KEY = Read-Host "API key"    # Windows (PowerShell)
 ```sh
 read -rs PANORAMA_API_KEY && export PANORAMA_API_KEY    # Linux or macOS
 ```
+
+**Certificate errors** (`SSLError`) usually mean that Panorama uses an internal CA, or that a proxy inspects traffic to Akamai. Save that CA certificate as a PEM file and use it:
+
+- Panorama: set `api_ca_bundle` to the file.
+- Akamai: set the `REQUESTS_CA_BUNDLE` environment variable to the file.
+
+As a last resort, `--no-verify-ssl` turns off certificate checks for both. Anyone on the network path could then read the Panorama API key or alter the data, so use it only for a test on a network you trust. The report records that it was used.
 
 **Windows paths in `config.yaml`:** write `C:/exports/running-config.xml`, or use single quotes: `'C:\exports\running-config.xml'`. In double quotes, YAML treats backslashes as escape characters. Relative paths start from the directory of the configuration file.
 

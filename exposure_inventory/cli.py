@@ -7,6 +7,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import urllib3
+
 from . import __version__, pipeline, snapshot
 from .config import ConfigError, load_config
 from .report import html_report
@@ -22,6 +24,12 @@ def build_parser():
     )
     parser.add_argument("-c", "--config", default="config.yaml", help="configuration file (default: %(default)s)")
     parser.add_argument("--check-config", action="store_true", help="validate the configuration file and exit")
+    parser.add_argument(
+        "--no-verify-ssl",
+        action="store_true",
+        help="do not check the TLS certificates of Panorama and Akamai; insecure, as others could read the "
+        "Panorama API key or alter the data",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="show progress")
     parser.add_argument("--version", action="version", version=__version__)
     return parser
@@ -40,6 +48,12 @@ def main(argv=None):
         if args.check_config:
             print("Configuration is valid.")
             return EXIT_OK
+        if args.no_verify_ssl:
+            config.disable_tls_verification()
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)  # Replaced by the one below.
+            logging.warning(
+                "TLS certificates are not checked, so the connections to Panorama and Akamai are not secure."
+            )
         if not config.trusted:
             logging.warning(
                 "No trusted or owned public ranges are configured, so no system can be marked as restricted."

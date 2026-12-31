@@ -34,7 +34,7 @@ class PanoramaOptions:
 
 
 def collect(options, settings, resolver):
-    root, details = loader.load(options)
+    root, details = loader.load(options, settings.verify_tls)
     scopes = Scopes(root, options.device_groups, options.ancestor_objects_take_precedence)
 
     def read_rules(resolver):

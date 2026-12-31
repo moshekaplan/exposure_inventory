@@ -16,10 +16,10 @@ class FirewallConfigError(SourceError):
     pass
 
 
-def load(config):
+def load(config, verify_tls=True):
     """Returns (config element, source description)."""
     if config.source == "api":
-        data, source = _fetch(config)
+        data, source = _fetch(config, verify_tls)
     else:
         path = Path(config.xml_path)
         try:
@@ -58,7 +58,7 @@ def parse(data):
     return root
 
 
-def _fetch(config):
+def _fetch(config, verify_tls):
     key = os.environ.get(config.api_key_env, "")
     if not key:
         raise FirewallConfigError(f"Set the {config.api_key_env} environment variable to a Panorama API key")
@@ -67,7 +67,7 @@ def _fetch(config):
             f"https://{config.api_host}/api/",
             params={"type": "export", "category": "configuration"},
             headers={"X-PAN-KEY": key},
-            verify=config.api_ca_bundle or True,
+            verify=verify_tls and (config.api_ca_bundle or True),
             timeout=(10, 300),
             allow_redirects=False,
         )

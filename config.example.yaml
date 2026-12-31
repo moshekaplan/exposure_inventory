@@ -12,6 +12,10 @@ firewall:
     partner: [Partner]
   # Skip partner rules whose sources are all RFC1918. The report still names the skipped rules.
   exclude_private_partner_sources: true
+  # Skip private (RFC1918) destinations of external-zone rules, as the internet cannot route to them.
+  # They are kept for review if the zone has a tunnel, or if NAT may happen upstream. The report
+  # still names the affected rules.
+  exclude_private_external_destinations: true
   # Set to true if Panorama is configured so that ancestor objects take precedence.
   ancestor_objects_take_precedence: false
 

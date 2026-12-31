@@ -90,6 +90,11 @@
               <source><member>any</member></source><destination><member>published-hosts</member></destination>
               <application><member>web-browsing</member></application><service><member>service-http</member></service><action>allow</action>
             </entry>
+            <entry name="leftover-private" uuid="11111111-0000-0000-0000-000000000009">
+              <from><member>External</member></from><to><member>DMZ</member></to>
+              <source><member>any</member></source><destination><member>10.40.0.5</member></destination>
+              <application><member>any</member></application><service><member>any</member></service><action>allow</action>
+            </entry>
             <entry name="old-disabled" uuid="11111111-0000-0000-0000-000000000008">
               <from><member>External</member></from><to><member>DMZ</member></to>
               <source><member>any</member></source><destination><member>198.51.100.99</member></destination>

@@ -59,7 +59,8 @@ summary { cursor: pointer; overflow-wrap: anywhere; } details[open] > summary { 
 </div>
 <p>{{ report.summary.assets }} assets. {{ report.summary.matching_firewall_rules }} firewall rules allow sources outside RFC1918 and the trusted range.
 Hostnames and the addresses behind them are listed as separate, linked assets.
-{% if report.summary.excluded_private_partner_rules and report.settings.exclude_private_partner_sources %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}</p>
+{% if report.summary.excluded_private_partner_rules and report.settings.exclude_private_partner_sources %}{{ report.summary.excluded_private_partner_rules|length }} partner rule(s) with only private sources were excluded: {{ report.summary.excluded_private_partner_rules|join(', ') }}.{% endif %}
+{% if report.summary.excluded_private_destination_rules %}{{ report.summary.excluded_private_destination_rules|length }} rule(s) allow internet sources to private addresses, which the internet cannot route to; those destinations were excluded: {% for rule in evidence.firewall_rules.values() if rule.excluded_destinations %}<a href="#{{ rule.id }}">{{ rule.name }}</a>{{ ', ' if not loop.last }}{% endfor %}. They may be mistakes or leftovers.{% endif %}</p>
 
 <h2 id="changes">Changes</h2>
 {% set changes = report.changes %}
@@ -113,7 +114,7 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 
 <h3>Firewall rules ({{ evidence.firewall_rules|length }})</h3>
 {% for rule in evidence.firewall_rules.values() %}
-<details id="{{ rule.id }}"><summary><b>{{ rule.name }}</b> <span class="muted">{{ category_labels[rule.category] }} &middot; {{ rule.defined_in }} {{ rule.rulebase }}</span></summary>
+<details id="{{ rule.id }}"><summary><b>{{ rule.name }}</b> <span class="muted">{{ category_labels[rule.category] }}{{ ', but only to unroutable private addresses' if rule.all_destinations_excluded }} &middot; {{ rule.defined_in }} {{ rule.rulebase }}</span></summary>
 {{ asset_links(rule) }}
 <table>
 {{ row('Location', rule.xpath) }}{{ row('UUID', rule.uuid) }}{{ row('Description', rule.description) }}
@@ -122,6 +123,7 @@ Hostnames and the addresses behind them are listed as separate, linked assets.
 {{ expansion('Source', rule.source) }}
 {{ row('Outside sources', rule.external_source_addresses) }}
 {{ expansion('Destination', rule.destination) }}
+{{ row('Excluded (not routable)', rule.excluded_destinations) }}
 {{ row('Applications', rule.applications) }}{{ row('Services', rule.services) }}{{ row('Ports', rule.ports) }}
 {% for key, value in rule.other_conditions.items() %}{{ row(key, value) }}{% endfor %}
 {% if rule.target_firewalls %}{{ row('Target firewalls', ('All except ' if rule.target_firewalls.negated else '') ~ (rule.target_firewalls.devices + rule.target_firewalls.tags)|join(', ')) }}{% endif %}

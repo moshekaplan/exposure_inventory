@@ -111,7 +111,7 @@ class Correlator:
             if rule.category in (fwrules.PRIVATE_ONLY, fwrules.PRIVATE_PARTNER_ONLY) or rule.destination.negated:
                 continue
             for leaf in rule.destination.leaves:
-                if leaf.kind == "fqdn":
+                if leaf.kind == "fqdn" and not self.fw.is_unroutable(rule, leaf.addresses):
                     names.setdefault(leaf.value, set()).add(FIREWALL)
         return names
 
@@ -197,7 +197,7 @@ class Correlator:
         elif state == fw.TRUSTED:
             for reason in reasons:
                 asset.path(RESTRICTED, route, reason)
-        elif state == fw.PRIVATE:
+        elif state in (fw.PRIVATE, fw.UNROUTABLE):
             for reason in reasons:
                 asset.path(NO_EXPOSURE, route, reason)
         elif addresses.issubset(NOT_INTERNET_ROUTABLE):
@@ -285,7 +285,7 @@ class Correlator:
             bypass += [f"{label}: {m.reason}" for m in matches if m.state == state]
         elif state == fw.REVIEW:
             unknown += [f"{label}: {m.reason}" for m in matches if m.state == state]
-        elif state in (fw.PRIVATE, fw.NONE):
+        elif state in (fw.PRIVATE, fw.UNROUTABLE, fw.NONE):
             where = "no firewall rule was found that lets Akamai reach it" \
                 if addresses.overlaps(self.fw.behind) or addresses.issubset(NOT_INTERNET_ROUTABLE) \
                 else "it is not behind this firewall, so direct access cannot be ruled out"
@@ -311,6 +311,8 @@ class Correlator:
                 self._broad(rule)
             for leaf in rule.destination.leaves if not rule.destination.negated else ():
                 if leaf.kind == "fqdn":
+                    if f"host:{leaf.value}" not in self.assets:
+                        continue
                     self._fqdn_destination(rule, leaf)
                     groups = [IPSet.parse(a) for a in leaf.addresses.to_strings()]
                 elif self.fw.is_broad(leaf.addresses):
@@ -318,6 +320,8 @@ class Correlator:
                 else:
                     groups = [leaf.addresses] if leaf.addresses else []
                 for addresses in groups:
+                    if self.fw.is_unroutable(rule, addresses):
+                        continue
                     self._address_asset(addresses, {FIREWALL}).tags.update(leaf.tags)
                 if leaf.unresolved and leaf.kind != "fqdn":
                     self._rule_only("unresolved", f"{leaf.value} ({leaf.kind})", rule, (leaf.chain,),
@@ -360,7 +364,9 @@ class Correlator:
     def _nat_destinations(self):
         """Adds individually published addresses that rules cover only through a range or 'any'."""
         for nat in self.fw.nat_rules:
-            if nat.original and not self.fw.is_broad(nat.original) and self.fw.matches(nat.original):
+            if not nat.original or self.fw.is_broad(nat.original):
+                continue
+            if fw.worst(m.state for m in self.fw.matches(nat.original)) not in (fw.UNROUTABLE, fw.NONE):
                 self._address_asset(nat.original, {FIREWALL})
 
     def _device_services(self):

@@ -23,6 +23,7 @@ class FirewallConfig:
     external_zones: list = field(default_factory=lambda: ["External"])
     partner_zones: list = field(default_factory=lambda: ["Partner"])
     exclude_private_partner_sources: bool = True
+    exclude_private_external_destinations: bool = True
     ancestor_objects_take_precedence: bool = False
 
 

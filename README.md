@@ -62,6 +62,14 @@ A hostname that Akamai restricts is still `exposed_direct` if its origin can be 
 
 Enabled allow rules from an external or partner zone (or `any`) match if **any part** of the source is outside RFC1918 and the trusted ranges. Address groups, tag-based groups, ranges, regions and FQDNs are expanded. Rules limited to the trusted range are listed separately, as evidence for `restricted`.
 
+### Private destinations
+
+The internet cannot route to RFC1918 addresses, so by default they are left out of the inventory when a rule admits only external zones. The affected rules are listed at the top of the report, as they are often mistakes or leftovers. Systems published through destination NAT are not affected: PAN-OS rules match their public address.
+
+Private destinations are kept as `needs_review` if the Panorama templates show another way in: a tunnel interface in the external zone, or signs that a device in front of the firewall does the NAT (a private or dynamic outside address, or virtual wire), as is common in the cloud. Partner zones are never filtered, because partners often connect over a VPN or private circuit.
+
+Set `exclude_private_external_destinations: false` to keep all of them for review.
+
 ### Owners and notes
 
 Set `overrides_path` to a file that adds owners and notes to assets:

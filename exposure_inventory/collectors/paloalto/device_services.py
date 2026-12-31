@@ -6,7 +6,7 @@ admitted by the built-in intrazone rule, so they never show up as explicit secur
 
 from dataclasses import dataclass, field
 
-from ...netset import IPSet
+from ...netset import RFC1918, IPSet
 from .rules import evidence_id
 from .scopes import members, text
 
@@ -35,14 +35,13 @@ class DeviceService:
                 "addresses": self.address_text, "permitted_sources": self.permitted_text}
 
 
-def collect(root, zones, warnings):
-    """Finds firewall services on interfaces that belong to the given zones."""
+def _units(root):
+    """Templates grouped by stack, because the settings of a stack may be spread over its templates."""
     templates = {}
     for kind in ("template", "template-stack"):
         for entry in root.findall(f"./devices/entry/{kind}/entry"):
             templates[(kind, entry.get("name"))] = entry
 
-    # Settings may be spread over the templates of a stack, so evaluate each stack as a unit.
     units, stacked = [], set()
     for (kind, name), entry in templates.items():
         if kind == "template-stack":
@@ -50,15 +49,58 @@ def collect(root, zones, warnings):
             stacked.update(names)
             units.append([(kind, name)] + names)
     units += [[key] for key in templates if key[0] == "template" and key not in stacked]
+    return [[(key, templates[key]) for key in unit] for unit in units]
 
+
+def collect(root, zones, warnings):
+    """Finds firewall services on interfaces that belong to the given zones."""
     found = {}
-    for unit in units:
-        for service in _collect_unit([(key, templates[key]) for key in unit], zones, warnings):
+    for unit in _units(root):
+        for service in _collect_unit(unit, zones, warnings):
             found.setdefault(service.id, service)
     return list(found.values())
 
 
-def _collect_unit(unit, zones, warnings):
+def private_paths(root, zones):
+    """Explains how private destinations could be reached from a zone without the internet routing them.
+
+    Returns ({zone: [reasons]}, zones whose interfaces could not be checked).
+    """
+    paths, checked = {}, set()
+    for unit in _units(root):
+        variables, zone_of, interfaces, _ = _read_unit(unit)
+        for _, entry in unit:
+            for zone in entry.findall("./config/devices/entry/vsys/entry/zone/entry"):
+                if zone.get("name") in zones and members(zone, "network/virtual-wire"):
+                    checked.add(zone.get("name"))
+                    paths.setdefault(zone.get("name"), []).append("uses virtual wire, so NAT may happen upstream")
+        for interface, zone in zone_of.items():
+            if zone not in zones:
+                continue
+            if interface.split(".")[0] == "tunnel":
+                checked.add(zone)
+                paths.setdefault(zone, []).append(f"contains the tunnel interface {interface}")
+                continue
+            element = interfaces.get(interface)
+            if element is None:
+                continue
+            if element.find("./dhcp-client") is not None and text(element, "dhcp-client/enable") != "no":
+                checked.add(zone)
+                paths.setdefault(zone, []).append(f"has a dynamic address on {interface}, so NAT may happen upstream")
+            for entry in element.findall("./ip/entry"):
+                value = variables.get(entry.get("name"), entry.get("name"))
+                try:
+                    address = IPSet.parse(value.split("/")[0])
+                except ValueError:
+                    continue
+                checked.add(zone)
+                if address.issubset(RFC1918):
+                    paths.setdefault(zone, []).append(
+                        f"has the private address {value} on {interface}, so NAT may happen upstream")
+    return {z: list(dict.fromkeys(r)) for z, r in paths.items()}, set(zones) - checked
+
+
+def _read_unit(unit):
     variables, zone_of, interfaces, profiles = {}, {}, {}, {}
     for _, entry in reversed(unit):
         for variable in entry.findall("./variable/entry"):
@@ -80,6 +122,11 @@ def _collect_unit(unit, zones, warnings):
                     interfaces[item.get("name")] = item
             for profile in device.findall("./network/profiles/interface-management-profile/entry"):
                 profiles[profile.get("name")] = profile
+    return variables, zone_of, interfaces, profiles
+
+
+def _collect_unit(unit, zones, warnings):
+    variables, zone_of, interfaces, profiles = _read_unit(unit)
 
     def addresses(values):
         parsed, shown = IPSet(), []

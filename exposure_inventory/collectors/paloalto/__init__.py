@@ -16,6 +16,8 @@ class FirewallData:
     rules: list = field(default_factory=list)
     nat_rules: list = field(default_factory=list)
     device_services: list = field(default_factory=list)
+    private_paths: dict = field(default_factory=dict)
+    unchecked_zones: set = field(default_factory=set)
     source: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)
 
@@ -32,6 +34,7 @@ def collect(config, resolver):
 
     zones = config.firewall.external_zones + config.firewall.partner_zones
     data.device_services = device_services.collect(root, set(zones), data.warnings)
+    data.private_paths, data.unchecked_zones = device_services.private_paths(root, set(config.firewall.external_zones))
     for zone in zones:
         if zone not in reader.zones_seen:
             similar = [z for z in sorted(reader.zones_seen) if z.lower() == zone.lower()]

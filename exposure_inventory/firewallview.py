@@ -10,8 +10,9 @@ REVIEW = "review"
 AKAMAI = "akamai_only"
 TRUSTED = "trusted_only"
 PRIVATE = "private_only"
+UNROUTABLE = "unroutable_destination"
 NONE = "none"
-PRIORITY = [EXPOSED, REVIEW, AKAMAI, TRUSTED, PRIVATE, NONE]
+PRIORITY = [EXPOSED, REVIEW, AKAMAI, TRUSTED, PRIVATE, UNROUTABLE, NONE]
 
 RULE_STATE = {
     r.EXPOSED: EXPOSED, r.UNCERTAIN: REVIEW, r.AKAMAI_ONLY: AKAMAI,
@@ -40,6 +41,8 @@ class FirewallView:
         self.services = data.device_services
         self._external_zones = set(config.firewall.external_zones)
         self._trusted = config.trusted
+        self._exclude_private = config.firewall.exclude_private_external_destinations
+        self._private_paths = data.private_paths
         self._cache = {}
         self.behind = config.owned
         self.nat_targets = IPSet()
@@ -64,10 +67,32 @@ class FirewallView:
         """True for rules whose destination is itself an external zone, such as partner internet access."""
         return bool(rule.to_zones) and set(rule.to_zones) <= self._external_zones
 
+    def private_path(self, rule):
+        """Why private destinations may be reachable from the rule's external zones, or ''."""
+        zones = self._external_zones if "any" in rule.from_zones else self._external_zones & set(rule.from_zones)
+        return "; ".join(f"zone {z} {reason}" for z in sorted(zones) for reason in self._private_paths.get(z, []))
+
+    def is_unroutable(self, rule, addresses):
+        """True if only the internet could use the rule, and it cannot route to these addresses."""
+        return bool(self._exclude_private and addresses and addresses.issubset(RFC1918)
+                    and "partner" not in rule.zone_roles and not self.private_path(rule))
+
+    def excluded_destinations(self, rule):
+        """Returns (excluded addresses, whether the rule has no other destination)."""
+        if rule.destination.negated or RULE_STATE[rule.category] == PRIVATE:
+            return [], False
+        hits = [not leaf.unresolved and self.is_unroutable(rule, leaf.addresses) for leaf in rule.destination.leaves]
+        excluded = [a for leaf, hit in zip(rule.destination.leaves, hits) if hit for a in leaf.addresses.to_strings()]
+        return list(dict.fromkeys(excluded)), bool(hits) and all(hits)
+
     def rule_state(self, rule, addresses=None):
         """The state of one rule for a destination, and why."""
         state = RULE_STATE[rule.category]
         label = f"Rule '{rule.name}'"
+        if self.is_unroutable(rule, addresses):
+            hint = " (it is the internal address of a NAT rule, but PAN-OS matches the public one)" \
+                if addresses.overlaps(self.nat_targets) else ""
+            return UNROUTABLE, f"{label} allows internet sources to a private address they cannot route to{hint}"
         if rule.fully_blocked:
             return REVIEW, f"{label} would allow access, but an earlier deny rule appears to block it completely"
         if state == EXPOSED:
@@ -75,9 +100,16 @@ class FirewallView:
                 if addresses.overlaps(self.nat_targets) and addresses.issubset(RFC1918):
                     return REVIEW, (f"{label} uses the internal (post-NAT) address; PAN-OS matches the public "
                                     "address, so the rule may not work as intended")
-                return REVIEW, f"{label} allows outside sources to a private address that the internet cannot route to"
+                path = self.private_path(rule)
+                return REVIEW, f"{label} allows outside sources to a private address" + (
+                    f", which may be reachable because {path}" if path else " that the internet cannot route to")
             if self.leads_outside(rule) and not (addresses and addresses.overlaps(self.behind)):
                 return REVIEW, f"{label} leads to an external zone, so the destination may not be your system"
+            if addresses and addresses.issubset(NOT_INTERNET_ROUTABLE) and "external" in rule.zone_roles:
+                path = self.private_path(rule)
+                return EXPOSED, (f"{label} allows sources outside the trusted range to a private address, through the "
+                                 "partner zone" + (f" (also possible from outside: {path})" if path
+                                                   else " rather than from the internet"))
             return EXPOSED, f"{label} allows sources outside the trusted range"
         return state, {
             REVIEW: f"{label} has sources that could not be determined",

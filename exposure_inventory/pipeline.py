@@ -70,7 +70,8 @@ def run(config, now, client=None, resolver=None):
 
     log.info("Correlating results")
     available = {name: source["status"] == "ok" for name, source in sources.items()}
-    assets = Correlator(config, firewall, dns, properties, appsec, resolver, available).run()
+    correlator = Correlator(config, firewall, dns, properties, appsec, resolver, available)
+    assets = correlator.run()
     records = [to_record(asset, config) for asset in assets]
     known = {r["id"] for r in records}
     for record in records:
@@ -86,12 +87,24 @@ def run(config, now, client=None, resolver=None):
         "network_lists": {n.id: n.to_evidence() for n in appsec.network_lists.values()},
         "dns_lookups": {name: vars(r) for name, r in sorted(resolver.results().items())},
     }
+    any_excluded = False
+    for rule in firewall.rules:
+        excluded, everything = correlator.fw.excluded_destinations(rule)
+        evidence["firewall_rules"][rule.id].update(excluded_destinations=excluded, all_destinations_excluded=everything)
+        any_excluded = any_excluded or bool(excluded)
+    if any_excluded:
+        for zone in sorted(firewall.unchecked_zones):
+            message = (f"Private destinations of rules from zone '{zone}' were excluded, but the templates do not show "
+                       "the zone's interface addresses, so tunnels or upstream NAT could not be ruled out.")
+            log.warning("Panorama configuration: %s", message)
+            sources[FIREWALL]["warnings"].append(message)
     return {
         "schema_version": SCHEMA_VERSION, "tool_version": __version__, "generated_at": now,
         "complete": all(available.values()),
         "settings": {
             "external_zones": config.firewall.external_zones, "partner_zones": config.firewall.partner_zones,
             "exclude_private_partner_sources": config.firewall.exclude_private_partner_sources,
+            "exclude_private_external_destinations": config.firewall.exclude_private_external_destinations,
             "ancestor_objects_take_precedence": config.firewall.ancestor_objects_take_precedence,
             "trusted_public_ranges": config.trusted_public_ranges,
             "owned_public_ranges": config.owned_public_ranges,
@@ -123,10 +136,12 @@ def finish(report, changes, stale):
         "assets": len(current), "stale_assets": len(stale),
         "by_status": {s: statuses.get(s, 0) for s in STATUS_PRIORITY},
         "by_kind": dict(Counter(r["kind"] for r in current)),
-        "matching_firewall_rules": sum(r["category"] in MATCHING for r in rules),
+        "matching_firewall_rules": sum(
+            r["category"] in MATCHING and not r["all_destinations_excluded"] for r in rules),
         "rules_by_category": dict(Counter(r["category"] for r in rules)),
         "excluded_private_partner_rules": sorted(
             r["name"] for r in rules if r["category"] == fwrules.PRIVATE_PARTNER_ONLY),
+        "excluded_private_destination_rules": sorted(r["name"] for r in rules if r["excluded_destinations"]),
         "potentially_out_of_scope": statuses.get(RESTRICTED, 0), "needs_review": statuses.get(NEEDS_REVIEW, 0),
     }
     return report

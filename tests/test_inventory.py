@@ -138,10 +138,94 @@ def test_any_destination_covers_published_addresses(env):
     assert assets["address:198.51.100.10"]["internal_systems"] == ["10.0.0.10"]
 
 
+KEEP_PRIVATE = "  exclude_private_external_destinations: false"
+
+
+def template(interface="ethernet1/1", body='<ip><entry name="198.51.100.1/24"/></ip>', zone="layer3"):
+    return (f"""<template><entry name="T"><config><devices><entry name="localhost.localdomain">
+      <network><interface><ethernet><entry name="ethernet1/1"><layer3>{body}</layer3></entry></ethernet></interface></network>
+      <vsys><entry name="vsys1"><zone><entry name="External"><network><{zone}><member>{interface}</member></{zone}></network>
+      </entry></zone></entry></vsys></entry></devices></config></entry></template>""")
+
+
+def finished(e):
+    report, assets = run(e)
+    _, changes, stale = snapshot.apply(report["assets"], snapshot.load(e.path / "none"), NOW, set())
+    return pipeline.finish(report, changes, stale), assets
+
+
+@pytest.mark.parametrize("source", ["any", "8.8.8.8", "203.0.113.5", "panw-known-ip-list"])
+def test_private_destination_from_the_internet_is_excluded_but_listed(env, source):
+    rules = rule("mixed", source, ["10.0.0.10", "198.51.100.10"]) + rule("leftover", source, "10.0.0.11")
+    e = env(panorama(group_xml("DG", rules), templates=template()))
+    report, assets = finished(e)
+    assert set(assets) == {"address:198.51.100.10"}
+    assert report["summary"]["excluded_private_destination_rules"] == ["leftover", "mixed"]
+    assert report["summary"]["matching_firewall_rules"] == (0 if source == "203.0.113.5" else 1)
+    assert not any("ruled out" in w for w in report["sources"]["firewall"]["warnings"])
+    assert "leftovers" in html_report.render(report)
+
+
+def test_private_destination_setting_can_be_turned_off(env):
+    report, assets = finished(env(panorama(group_xml("DG", rule("r", destination="10.0.0.10"))), firewall=KEEP_PRIVATE))
+    assert assets["address:10.0.0.10"]["status"] == "needs_review"
+    assert report["summary"]["excluded_private_destination_rules"] == []
+
+
+@pytest.mark.parametrize("arguments,reason", [
+    ({"interface": "tunnel.5"}, "tunnel interface tunnel.5"),
+    ({"body": '<ip><entry name="10.9.0.4/24"/></ip>'}, "private address 10.9.0.4/24"),
+    ({"body": "<dhcp-client/>"}, "dynamic address"),
+    ({"zone": "virtual-wire"}, "virtual wire"),
+])
+def test_private_destination_is_kept_if_there_is_another_way_in(env, arguments, reason):
+    _, assets = run(env(panorama(group_xml("DG", rule("r", destination="10.0.0.10")), templates=template(**arguments))))
+    asset = assets["address:10.0.0.10"]
+    assert asset["status"] == "needs_review" and reason in asset["reasons"][0]
+
+
+def test_missing_template_data_is_reported_when_something_is_excluded(env):
+    report, _ = run(env(panorama(group_xml("DG", rule("r", destination="10.0.0.10")))))
+    assert any("could not be ruled out" in w for w in report["sources"]["firewall"]["warnings"])
+    report, _ = run(env(panorama(group_xml("DG", rule("r")))))
+    assert not any("could not be ruled out" in w for w in report["sources"]["firewall"]["warnings"])
+
+
+@pytest.mark.parametrize("zone,explained", [("Partner", False), ("any", True), (["External", "Partner"], True)])
+def test_private_destination_from_partner_zone_stays_exposed(env, zone, explained):
+    _, assets = run(env(panorama(group_xml("DG", rule("r", destination="10.0.0.10", from_zone=zone)), templates=template())))
+    asset = assets["address:10.0.0.10"]
+    assert asset["status"] == "exposed_direct"
+    assert ("through the partner zone rather than from the internet" in asset["reasons"][0]) is explained
+
+
+def test_partner_rule_keeps_an_address_that_an_external_rule_excludes(env):
+    rules = rule("ext", destination="10.0.0.10") + rule("par", destination="10.0.0.10", from_zone="Partner")
+    _, assets = run(env(panorama(group_xml("DG", rules), templates=template())))
+    asset = assets["address:10.0.0.10"]
+    assert asset["status"] == "exposed_direct" and len(asset["evidence"]["firewall_rules"]) == 2
+
+
+def test_fqdn_destination_with_a_private_address_is_excluded(env):
+    shared = "<address><entry name='f'><fqdn>app.example.com</fqdn></entry></address>"
+    xml = panorama(group_xml("DG", rule("r", destination="f")), shared, templates=template())
+    assert run(env(xml, {"app.example.com": ["10.0.0.10"]}))[1] == {}
+    assert set(run(env(xml, {"app.example.com": ["10.0.0.10", "198.51.100.10"]}))[1]) == {
+        "host:app.example.com", "address:198.51.100.10"}
+
+
+def test_public_nat_address_is_unaffected(env):
+    nat = """<entry name="n"><from><member>External</member></from><destination><member>198.51.100.10</member></destination>
+      <destination-translation><translated-address>10.0.0.10</translated-address></destination-translation></entry>"""
+    _, assets = run(env(panorama(group_xml("DG", rule("r"), nat=nat), templates=template())))
+    assert assets["address:198.51.100.10"]["status"] == "exposed_direct"
+    assert assets["address:198.51.100.10"]["internal_systems"] == ["10.0.0.10"]
+
+
 def test_rule_that_uses_the_post_nat_address(env):
     nat = """<entry name="n"><from><member>External</member></from><destination><member>198.51.100.10</member></destination>
       <destination-translation><translated-address>10.0.0.10</translated-address></destination-translation></entry>"""
-    _, assets = run(env(panorama(group_xml("DG", rule("r", destination="10.0.0.10"), nat=nat))))
+    _, assets = run(env(panorama(group_xml("DG", rule("r", destination="10.0.0.10"), nat=nat)), firewall=KEEP_PRIVATE))
     assert assets["address:10.0.0.10"]["status"] == "needs_review"
     assert "post-NAT" in assets["address:10.0.0.10"]["reasons"][0]
 
